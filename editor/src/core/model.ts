@@ -641,6 +641,19 @@ export const SpringCollider = z.object({
 });
 export type SpringColliderDoc = z.output<typeof SpringCollider>;
 
+/**
+ * A twist bone: a helper along a limb that turns about its own length by a
+ * share of a joint's twist (a forearm bone taking half of the wrist's), so the
+ * skin twists along the limb instead of only at the joint. Character files
+ * carry them with their humanoid bones (MGL_character.humanoid.twist).
+ */
+export const TwistBone = z.object({
+    bone: text('', 200, { description: 'The twist bone.' }),
+    of: text('', 200, { description: 'The bone whose twist it takes a share of (the hand, the lower arm ...).' }),
+    weight: num(0.5, -2, 2, { step: 0.05, description: 'Its share of that bone\'s twist about its length: 0.5 turns half as far.' }),
+});
+export type TwistBoneDoc = z.output<typeof TwistBone>;
+
 /** How far each bone of a face moves in one expression: meters by bone name, in the model's own axes at rest. */
 const Expression = z.record(z.string(), z.tuple([z.number(), z.number(), z.number()])).catch((c) =>
     Object.fromEntries(Object.entries(c?.value && typeof c.value === 'object' ? c.value : {}).filter(([, v]) => Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && Number.isFinite(x)))),
@@ -651,12 +664,14 @@ const Expression = z.record(z.string(), z.tuple([z.number(), z.number(), z.numbe
  * the body (`springs`, kept out of `colliders`), and a face moved by its
  * bones: `expressions` are named poses, each a set of offsets of face bones
  * from their rest position; `expression` is the one shown (it blends in),
- * and the expression named `blink` closes the eyes now and then.
+ * and the expression named `blink` closes the eyes now and then. `twist`
+ * bones turn with a share of a joint's twist.
  */
 export const Motion = z.object({
     sway: bool(true, { description: 'The spring groups move; off, their bones follow the clip stiffly.' }),
     springs: listOf(SpringGroup, 32),
     colliders: listOf(SpringCollider, 64),
+    twist: listOf(TwistBone, 64),
     expression: text('', 80, { description: 'The expression shown, by name; empty for the rest face.' }),
     blink: bool(true, { description: 'Blinks every few seconds, with the expression named "blink".' }),
     expressions: z.record(z.string(), Expression).catch((c) => Object.fromEntries(Object.entries(c?.value && typeof c.value === 'object' ? c.value : {}).map(([k, v]) => [k, Expression.parse(v)]))),

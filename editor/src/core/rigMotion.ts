@@ -1,5 +1,5 @@
 // The math of a model's motion on top of its clip (core/model.ts Motion):
-// bones that swing as springs, and the timing of a blink. Plain numbers, so
+// bones that swing as springs, twist bones, and the timing of a blink. Plain numbers, so
 // it runs and is tested without the engine; engine/characterMotion.ts binds
 // it to a skeleton.
 
@@ -75,6 +75,47 @@ export function rotationOf(m: ArrayLike<number>): Quat {
         q = [(r02 + r20) / s, (r12 + r21) / s, 0.25 * s, (r10 - r01) / s];
     }
     return qnormalize(q);
+}
+
+/** The angle a rotation turns about a unit axis (its twist; the rest of it swings the axis), radians in (-π, π]. */
+export function twistAngle(q: Quat, axis: V3): number {
+    let a = 2 * Math.atan2(q[0] * axis[0] + q[1] * axis[1] + q[2] * axis[2], q[3]);
+    if (a > Math.PI) a -= 2 * Math.PI;
+    if (a <= -Math.PI) a += 2 * Math.PI;
+    return a;
+}
+
+/** A turn of `angle` radians about a unit axis. */
+export function axisAngle(axis: V3, angle: number): Quat {
+    const s = Math.sin(angle / 2);
+    return [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(angle / 2)];
+}
+
+/**
+ * Which way a bone runs along itself at rest, in its own frame: toward the
+ * bones under it (those that start away from its head), else along its
+ * parent (a twist bone sitting at its parent's head), else on the way it
+ * came. `children`: the children's rest translations; `q`, `t`: its own rest
+ * rotation and translation in its parent; `parentAxis`: its parent's, in the
+ * parent's frame.
+ */
+export function restAxis(children: readonly V3[], q: Quat, t: V3, parentAxis: V3 | null): V3 {
+    let sum: V3 = [0, 0, 0];
+    for (const c of children) if (length(c) > 1e-5) sum = add(sum, normalize(c));
+    if (length(sum) > 1e-6) return normalize(sum);
+    if (parentAxis) return normalize(rotate(qinv(q), parentAxis), [0, 1, 0]);
+    return normalize(rotate(qinv(q), t), [0, 1, 0]);
+}
+
+/**
+ * A twist bone's rotation in its parent (core/model.ts Motion.twist): its
+ * rest rotation turned about its own length (`axis`) by `weight` times the
+ * twist its source has turned through from its rest, about the source's own
+ * length (`sourceAxis`); each axis in its bone's own frame.
+ */
+export function twistShare(rest: Quat, axis: V3, sourceRest: Quat, sourcePose: Quat, sourceAxis: V3, weight: number): Quat {
+    const turned = qmul(qinv(sourceRest), sourcePose);
+    return qmul(rest, axisAngle(axis, weight * twistAngle(turned, sourceAxis)));
 }
 
 /**

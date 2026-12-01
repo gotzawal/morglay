@@ -2,8 +2,9 @@
 // character format's MGL_character.humanoid), guessed from the bones' names:
 // MikuMikuDance's Japanese names, 3ds Max Biped ("Bip001 L UpperArm"), VRoid
 // ("J_Bip_L_UpperArm"), Mixamo ("mixamorig:LeftForeArm"), Unreal ("upperarm_l"),
-// Blender ("DEF-upper_arm.L") and plain English ones. A bone takes a role only
-// under the bone the role hangs from (core/mgl.ts humanoidParents).
+// Blender ("DEF-upper_arm.L"), Unity's humanoid ("IndexProximal_L", "Left Index
+// Proximal") and plain English ones. A bone takes a role only under the bone the
+// role hangs from (core/mgl.ts humanoidParents).
 
 import { HUMANOID_BONES, humanoidParents } from './mgl';
 
@@ -165,7 +166,26 @@ function candidates(name: string): { role: string; rank: number }[] {
         const role = fingerRole(side, Number(biped[1]), biped[2] === undefined ? 0 : Number(biped[2]));
         return role ? [{ role, rank: 0 }] : [];
     }
+    // Fingers by their joints: Unity's "IndexProximal_L" / "Left Index Proximal", VRM's "leftIndexIntermediate".
+    // A thumb's words are read per side (guessHumanoid): 'thumb#side#word' until then.
+    const joint = /^(?:hand)?(thumb|index|middle|ring|little|pinky)(metacarpal|proximal|intermediate|distal)$/.exec(key);
+    if (joint) {
+        const finger = FINGER_WORDS[joint[1]];
+        if (finger === 0) return [{ role: `thumb#${side}#${joint[2]}`, rank: 0 }];
+        const role = fingerRole(side, finger, ['proximal', 'intermediate', 'distal'].indexOf(joint[2]));
+        return role ? [{ role, rank: 0 }] : [];
+    }
     return [];
+}
+
+/**
+ * The thumb's joint words by role, for one side: VRM 1.0's (metacarpal, proximal,
+ * distal) where the side has a metacarpal, else Unity's and VRM 0.x's, whose
+ * thumb starts at its proximal (their proximal, intermediate and distal are VRM
+ * 1.0's metacarpal, proximal and distal).
+ */
+function thumbSegments(words: readonly string[]): Record<string, number> {
+    return words.includes('metacarpal') ? { metacarpal: 0, proximal: 1, distal: 2 } : { proximal: 0, intermediate: 1, distal: 2 };
 }
 
 /** The order roles are settled in: every role after the ones it hangs from. */
@@ -189,12 +209,25 @@ export function guessHumanoid(nodes: readonly HumanoidNode[]): HumanoidGuess {
     };
     const byRole = new Map<string, Candidate[]>();
     const spines: { node: number; order: number }[] = [];
+    const thumbs: { node: number; side: Side; word: string }[] = [];
     nodes.forEach((n, node) => {
         for (const c of candidates(n.name)) {
             if (c.role.startsWith('spine#')) spines.push({ node, order: Number(c.role.slice(6)) });
-            else (byRole.get(c.role) ?? byRole.set(c.role, []).get(c.role)!).push({ node, role: c.role, rank: c.rank });
+            else if (c.role.startsWith('thumb#')) {
+                const [, side, word] = c.role.split('#');
+                thumbs.push({ node, side: side as Side, word });
+            } else (byRole.get(c.role) ?? byRole.set(c.role, []).get(c.role)!).push({ node, role: c.role, rank: c.rank });
         }
     });
+    // Thumbs named by their joints, each side by its own words.
+    for (const side of ['left', 'right'] as const) {
+        const mine = thumbs.filter((t) => t.side === side);
+        const seg = thumbSegments(mine.map((t) => t.word));
+        for (const t of mine) {
+            const role = t.word in seg ? fingerRole(side, 0, seg[t.word]) : null;
+            if (role) (byRole.get(role) ?? byRole.set(role, []).get(role)!).push({ node: t.node, role, rank: 0 });
+        }
+    }
     // Spines by name: the first is the spine, then the chest and the upper chest (where no bone is named so).
     spines.sort((a, b) => depth(a.node) - depth(b.node) || a.order - b.order);
     const chain = ['spine', ...(byRole.has('chest') ? [] : ['chest']), ...(byRole.has('upperChest') || byRole.has('chest') ? [] : ['upperChest'])];

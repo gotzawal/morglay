@@ -91,6 +91,51 @@ describe('guessing the humanoid bones', () => {
         expect(named(vroid, v.bones)).toMatchObject({ chest: j('C_Chest'), upperChest: j('C_UpperChest'), leftEye: 'J_Adj_L_FaceEye', rightUpperLeg: j('R_UpperLeg') });
     });
 
+    it('reads Unity names: fingers by their joints, the thumb from its proximal (SiroinoSotai)', () => {
+        const pairs: [string, string | null][] = [['Hips', null], ['Spine', 'Hips'], ['Chest', 'Spine'], ['Neck', 'Chest'], ['Head', 'Neck'], ['Breast_Root', 'Chest']];
+        for (const s of ['L', 'R']) {
+            pairs.push([`UpperLeg_${s}`, 'Hips'], [`LowerLeg_${s}`, `UpperLeg_${s}`], [`Foot_${s}`, `LowerLeg_${s}`], [`Toe_${s}`, `Foot_${s}`]);
+            pairs.push([`Shoulder_${s}`, 'Chest'], [`UpperArm_${s}`, `Shoulder_${s}`], [`LowerArm_${s}`, `UpperArm_${s}`], [`Hand_${s}`, `LowerArm_${s}`]);
+            pairs.push([`UpperArm_Twist_${s}`, `UpperArm_${s}`], [`LowerArm_Twist_${s}`, `LowerArm_${s}`]);
+            for (const f of ['Thumb', 'Index', 'Middle', 'Ring', 'Little']) {
+                pairs.push([`${f}Proximal_${s}`, `Hand_${s}`], [`${f}Intermediate_${s}`, `${f}Proximal_${s}`], [`${f}Distal_${s}`, `${f}Intermediate_${s}`]);
+            }
+            pairs.push([`Breast_${s}`, 'Breast_Root'], [`Breast_${s}_end`, `Breast_${s}`]);
+        }
+        const nodes = tree(pairs);
+        expect(nodes).toHaveLength(60);
+        const g = guessHumanoid(nodes);
+        expect(g.missing).toEqual([]);
+        // Every bone but the upper chest, the eyes and the jaw (it has none).
+        expect(Object.keys(g.bones)).toHaveLength(51);
+        expect(named(nodes, g.bones)).toMatchObject({
+            hips: 'Hips', chest: 'Chest', leftShoulder: 'Shoulder_L', leftToes: 'Toe_L',
+            leftThumbMetacarpal: 'ThumbProximal_L', leftThumbProximal: 'ThumbIntermediate_L', leftThumbDistal: 'ThumbDistal_L',
+            leftIndexProximal: 'IndexProximal_L', leftMiddleIntermediate: 'MiddleIntermediate_L', rightLittleDistal: 'LittleDistal_R', rightRingProximal: 'RingProximal_R',
+        });
+        const roles = new Set(Object.values(g.bones));
+        expect(nodes.filter((_, i) => !roles.has(i)).map((n) => n.name).sort()).toEqual(
+            ['Breast_Root', 'Breast_L', 'Breast_L_end', 'Breast_R', 'Breast_R_end', 'UpperArm_Twist_L', 'UpperArm_Twist_R', 'LowerArm_Twist_L', 'LowerArm_Twist_R'].sort(),
+        );
+    });
+
+    it("reads VRM 1.0's finger words as they are, and Unity's spelled out", () => {
+        const nodes = tree([
+            ['Hips', null], ['Spine', 'Hips'], ['Head', 'Spine'],
+            ['leftUpperArm', 'Spine'], ['leftLowerArm', 'leftUpperArm'], ['leftHand', 'leftLowerArm'],
+            ['leftThumbMetacarpal', 'leftHand'], ['leftThumbProximal', 'leftThumbMetacarpal'], ['leftThumbDistal', 'leftThumbProximal'], ['leftIndexProximal', 'leftHand'],
+            ['Right Upper Arm', 'Spine'], ['Right Lower Arm', 'Right Upper Arm'], ['Right Hand', 'Right Lower Arm'],
+            ['Thumb_Proximal.R', 'Right Hand'], ['Thumb_Intermediate.R', 'Thumb_Proximal.R'], ['Thumb_Distal.R', 'Thumb_Intermediate.R'],
+            ['Right Index Proximal', 'Right Hand'], ['Right Index Intermediate', 'Right Index Proximal'],
+        ]);
+        expect(named(nodes, guessHumanoid(nodes).bones)).toMatchObject({
+            leftThumbMetacarpal: 'leftThumbMetacarpal', leftThumbProximal: 'leftThumbProximal', leftThumbDistal: 'leftThumbDistal', leftIndexProximal: 'leftIndexProximal',
+            rightUpperArm: 'Right Upper Arm', rightHand: 'Right Hand',
+            rightThumbMetacarpal: 'Thumb_Proximal.R', rightThumbProximal: 'Thumb_Intermediate.R', rightThumbDistal: 'Thumb_Distal.R',
+            rightIndexProximal: 'Right Index Proximal', rightIndexIntermediate: 'Right Index Intermediate',
+        });
+    });
+
     it('does not give a role to a bone outside the bone it hangs from', () => {
         // A "hand" under the head is not the arm's hand.
         const nodes = tree([['Hips', null], ['Spine', 'Hips'], ['Head', 'Spine'], ['L_UpperArm', 'Spine'], ['L_LowerArm', 'L_UpperArm'], ['L_Hand', 'Head']]);
