@@ -7,11 +7,14 @@
 // - expressions: the editor moves face bones by offsets in the model's axes
 //   at rest; the file's bone binds move a node in its parent's frame at rest
 //   (and may turn it, change morphs, colors and layers, which the editor's
-//   face does not do yet: they stay in the file as they were).
+//   face does not do yet: they stay in the file as they were),
+// - twist bones: the editor names a twist bone and the bone it takes a share
+//   of; the file's humanoid data names the twist bone's node and its source's
+//   humanoid bone.
 
 import { BLINK_SECONDS, boneMatcher, qinv, qmul, rotate, sub, type Quat, type V3 } from './rigMotion';
-import { EXPRESSION_PRESETS, matrixRotation, parentsOf, restMatrices, type MglCharacter, type MglExpression, type MglSprings } from './mgl';
-import type { MotionDoc, SpringColliderDoc, SpringGroupDoc } from './model';
+import { EXPRESSION_PRESETS, matrixRotation, parentsOf, restMatrices, type MglCharacter, type MglExpression, type MglHumanoid, type MglSprings } from './mgl';
+import type { MotionDoc, SpringColliderDoc, SpringGroupDoc, TwistBoneDoc } from './model';
 
 /** The nodes of a file at rest, in the model's axes (the frame its skeleton hangs in). */
 export interface RestSkeleton {
@@ -62,6 +65,7 @@ export interface MotionFromFile {
     colliders: SpringColliderDoc[];
     expressions: Record<string, Record<string, V3>>;
     blink: boolean;
+    twist: TwistBoneDoc[];
     notes: string[];
 }
 
@@ -123,7 +127,18 @@ export function motionFromMgl(json: any, character: MglCharacter | null, springs
     }
     if (turned) notes.push(`${turned} bone turns of expressions are not shown by the editor's face (it moves bones only)`);
     if (others) notes.push(`${others} morph, color and layer binds of expressions are kept in the file but not shown yet`);
-    return { springs: list.slice(0, 32), colliders: colliders.slice(0, 64), expressions, blink: !!ex?.blink, notes };
+
+    // ---- twist bones: by name, each with its source's name
+    const twist: TwistBoneDoc[] = [];
+    const roles = character?.humanoid?.bones ?? {};
+    for (const t of character?.humanoid?.twist ?? []) {
+        const bone = s.names[t.node];
+        const of = s.names[roles[t.of]?.node ?? -1];
+        if (bone === undefined || of === undefined || !Number.isFinite(t.weight)) notes.push(`twist bone ${bone ?? `node ${t.node}`}: no ${bone === undefined ? 'such node' : `humanoid bone ${t.of}`}, left out`);
+        else twist.push({ bone, of, weight: t.weight });
+    }
+    if (twist.length > 64) notes.push(`${twist.length} twist bones: the editor keeps 64`);
+    return { springs: list.slice(0, 32), colliders: colliders.slice(0, 64), expressions, blink: !!ex?.blink, twist: twist.slice(0, 64), notes };
 }
 
 // ---------------------------------------------------------------- editor to file
@@ -240,4 +255,24 @@ export function mglFromMotion(json: any, motion: Pick<MotionDoc, 'springs' | 'co
           }
         : undefined;
     return { springs, expressions, notes };
+}
+
+/**
+ * The file's twist bones from the editor's (core/model.ts Motion.twist): each
+ * twist bone by its node, its source by the humanoid bone `bones` give it.
+ */
+export function twistToFile(json: any, twist: readonly TwistBoneDoc[], bones: MglHumanoid['bones']): { twist: NonNullable<MglHumanoid['twist']>; notes: string[] } {
+    const s = restSkeleton(json);
+    const roleOf = new Map<number, string>(Object.entries(bones).map(([role, b]) => [b.node, role]));
+    const out: NonNullable<MglHumanoid['twist']> = [];
+    const notes: string[] = [];
+    for (const t of twist) {
+        const node = s.byName.get(t.bone);
+        const source = s.byName.get(t.of);
+        const of = source === undefined ? undefined : roleOf.get(source);
+        if (node === undefined) notes.push(`twist bone ${t.bone}: no such bone`);
+        else if (of === undefined) notes.push(`twist bone ${t.bone}: ${t.of} is not a humanoid bone, left out`);
+        else out.push({ of, node, weight: t.weight });
+    }
+    return { twist: out, notes };
 }

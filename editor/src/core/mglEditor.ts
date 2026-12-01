@@ -8,10 +8,11 @@
 // (their toon values' face.forwardTilt); files keep it once, in MGL_character.face.
 
 import { resolveAnime } from './anime';
+import { guessHumanoid } from './humanoid';
 import { CharacterInfo, type CharacterInfoDoc, type MaterialOverride, type ModelDoc, type MotionDoc, type SlotPassDoc } from './model';
-import { MGL_TOON, readMgl, type MglCharacter, type MglMeta, type MglSprings, type TextureInfo } from './mgl';
+import { MGL_TOON, parentsOf, readMgl, type MglCharacter, type MglMeta, type MglSprings, type TextureInfo } from './mgl';
 import { layerOfPass, layerPass, mapAnimeMaps, passIsLayer, type AnimeWith, type MglMaterialExt } from './mglMaterial';
-import { mglFromMotion, motionFromMgl, type MotionFromFile } from './mglMotion';
+import { mglFromMotion, motionFromMgl, twistToFile, type MotionFromFile } from './mglMotion';
 import { joinGlb, mglMaterialsByName, type MglImage, type MglWriteInput } from './mglWrite';
 import { vrmToMgl } from './vrm';
 
@@ -244,10 +245,24 @@ export function mglExportInput(src: ExportSource): { input: MglWriteInput; notes
     const base = file.character ?? characterOf(json)?.character ?? null;
     const motion = mglFromMotion(patched, src.motion, base?.expressions);
     notes.push(...motion.notes);
+    let humanoid = base?.humanoid && Object.keys(base.humanoid.bones ?? {}).length ? base.humanoid : undefined;
+    // The editor's twist bones, when it has any, in place of the file's (they need the humanoid bones: guessed when the file has none).
+    if (src.motion?.twist?.length) {
+        if (!humanoid) {
+            const parent = parentsOf(patched);
+            const guess = guessHumanoid((patched.nodes ?? []).map((n: any, i: number) => ({ name: n?.name ?? '', parent: parent[i] })));
+            humanoid = { bones: Object.fromEntries(Object.entries(guess.bones).map(([role, node]) => [role, { node }])) };
+            notes.push(`humanoid bones found by their names: ${Object.keys(guess.bones).length}${guess.missing.length ? ` (missing: ${guess.missing.join(', ')})` : ''}`);
+        }
+        const t = twistToFile(patched, src.motion.twist, humanoid.bones);
+        notes.push(...t.notes);
+        humanoid = { ...humanoid, twist: t.twist };
+        if (!t.twist.length) delete humanoid.twist;
+    }
     const character: MglWriteInput['character'] = {
         ...(base ? { ...base } : {}),
         meta: metaFromInfo(src.model.character ?? (base ? infoFromMeta(base.meta) : undefined), src.name),
-        ...(base?.humanoid && Object.keys(base.humanoid.bones ?? {}).length ? { humanoid: base.humanoid } : {}),
+        ...(humanoid ? { humanoid } : {}),
         ...(tilt || base?.face ? { face: { ...(base?.face ?? {}), ...(tilt ? { forwardTilt: tilt } : {}) } } : {}),
         expressions: motion.expressions,
     };

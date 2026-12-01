@@ -1672,7 +1672,7 @@ export class InspectorPanel {
         this.watch(() => f.set(this.node.motion?.expression ?? ''));
         const m = node.motion;
         const summary = m
-            ? `${m.springs.length} spring ${m.springs.length === 1 ? 'group' : 'groups'}, ${m.colliders.length} ${m.colliders.length === 1 ? 'collider' : 'colliders'}, ${Object.keys(m.expressions).length} ${Object.keys(m.expressions).length === 1 ? 'expression' : 'expressions'}`
+            ? `${m.springs.length} spring ${m.springs.length === 1 ? 'group' : 'groups'}, ${m.colliders.length} ${m.colliders.length === 1 ? 'collider' : 'colliders'}, ${Object.keys(m.expressions).length} ${Object.keys(m.expressions).length === 1 ? 'expression' : 'expressions'}${m.twist?.length ? `, ${m.twist.length} twist ${m.twist.length === 1 ? 'bone' : 'bones'}` : ''}`
             : 'No springs or expressions yet: they are set with the model\'s motion data.';
         return section('motion', 'Motion', 'play', [
             row('Expression', f.el, 'The face pose shown; it blends in. Expressions are sets of offsets of the face\'s bones.'),

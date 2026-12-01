@@ -1,18 +1,21 @@
 import { Quaternion, Time, Vector3, type AnimatorComponent, type Object3D } from '@orillusion/core';
 import type { MotionDoc, SpringGroupDoc } from '../core/model';
 import {
-    BLINK_SECONDS, blinkCurve, boneMatcher, length, normalize, pushOut, qinv, qmul, rotate, rotationBetween, rotationOf, springRest, springStep, sub,
-    type Quat, type SpringState, type V3,
+    BLINK_SECONDS, blinkCurve, boneMatcher, length, normalize, pushOut, qinv, qmul, restAxis, rotate, rotationBetween, rotationOf, springRest, springStep, sub,
+    twistShare, type Quat, type SpringState, type V3,
 } from '../core/rigMotion';
 
-// A model's motion on top of its clip (NodeDoc.motion): bones that swing as
-// springs and a face moved by its bones. It runs inside the animator's
-// update, after the clip has posed the skeleton (the animator's solvers),
-// so it works the same in the editor's preview and in Play.
+// A model's motion on top of its clip (NodeDoc.motion): twist bones that
+// take a share of a joint's twist, bones that swing as springs and a face
+// moved by its bones. It runs inside the animator's update, after the clip
+// has posed the skeleton (the animator's solvers), so it works the same in
+// the editor's preview and in Play.
 //
-// The animator writes every bone from the clip (or its rest pose) each
-// frame, so what is read here at the start of a frame is the pose to swing
-// around and to offset from; nothing has to be undone.
+// The animator writes every bone its clip moves each frame, so what is read
+// here at the start of a frame is the pose to swing around and to offset
+// from; nothing has to be undone. A bone nothing writes (a model with no
+// clip, or a clip that leaves it alone) keeps what was set last: the springs
+// know their own last turn and swing round the rest pose then.
 
 interface Bone {
     name: string;
@@ -33,6 +36,8 @@ interface Swinging {
     state: SpringState | null;
     /** Colliders it stays out of (the ones it does not already touch at rest). */
     hits: Collider[];
+    /** The turn written here last frame: still there, nothing posed the bone since (no clip, or one without it). */
+    written: Quat | null;
 }
 
 interface Collider {
@@ -52,6 +57,15 @@ interface FaceBone {
     bone: Bone;
     /** By expression: how far it moves, in its parent's space. */
     offsets: Map<string, V3>;
+}
+
+interface Twisting {
+    bone: Bone;
+    source: Bone;
+    weight: number;
+    /** Which way each runs along itself at rest, in its own frame. */
+    axis: V3;
+    sourceAxis: V3;
 }
 
 /** A bone's head must not jump further than this in a frame (a clip that loops back to its start): the springs start over. */
@@ -78,6 +92,7 @@ export class CharacterMotion {
     private swinging: Swinging[] = [];
     private colliders: Collider[] = [];
     private face: FaceBone[] = [];
+    private twisting: Twisting[] = [];
     private weights = new Map<string, number>();
     private structure = '';
     private doc: MotionDoc;
@@ -104,11 +119,12 @@ export class CharacterMotion {
         this.animator.removeIK(this);
         this.swinging = [];
         this.face = [];
+        this.twisting = [];
     }
 
-    /** How many bones swing, and how many a face moves: for the inspector. */
-    get counts(): { springs: number; face: number; colliders: number } {
-        return { springs: this.swinging.length, face: this.face.length, colliders: this.colliders.length };
+    /** How many bones swing, how many a face moves, how many twist: for the inspector. */
+    get counts(): { springs: number; face: number; colliders: number; twist: number } {
+        return { springs: this.swinging.length, face: this.face.length, colliders: this.colliders.length, twist: this.twisting.length };
     }
 
     private readSkeleton() {
@@ -129,7 +145,7 @@ export class CharacterMotion {
 
     private build() {
         const d = this.doc;
-        const structure = JSON.stringify([d.springs, d.colliders, d.expressions]);
+        const structure = JSON.stringify([d.springs, d.colliders, d.expressions, d.twist]);
         if (structure === this.structure) return;
         this.structure = structure;
 
@@ -182,7 +198,22 @@ export class CharacterMotion {
                 len = Math.min(0.05, length(along) * 0.6);
             }
             if (len < 1e-5) continue;
-            this.swinging.push({ bone, group: found.g, dir, len, state: null, hits: this.colliders.filter((c) => hitSets(found.g).has(c.set)) });
+            this.swinging.push({ bone, group: found.g, dir, len, state: null, hits: this.colliders.filter((c) => hitSets(found.g).has(c.set)), written: null });
+        }
+
+        // ---- twist bones: each turns about its length by its share of its source's twist
+        const axes = new Map<Bone, V3>();
+        const axisOf = (b: Bone): V3 => {
+            let a = axes.get(b);
+            if (!a) axes.set(b, (a = restAxis((children.get(b) ?? []).map((c) => c.t), b.q, b.t, b.parent ? axisOf(b.parent) : null)));
+            return a;
+        };
+        this.twisting = [];
+        for (const t of d.twist ?? []) {
+            const bone = this.bones.get(t.bone);
+            const source = this.bones.get(t.of);
+            if (!bone || !source || bone === source || !t.weight) continue;
+            this.twisting.push({ bone, source, weight: t.weight, axis: axisOf(bone), sourceAxis: axisOf(source) });
         }
 
         // ---- the face: every bone an expression moves, with its offsets in its parent's space
@@ -203,9 +234,36 @@ export class CharacterMotion {
     /** Called by the animator once the clip has posed the bones. */
     solve() {
         const dt = Math.max(0, Time.delta * 0.001);
+        this.solveTwist();
         this.solveFace(dt);
         if (this.doc.sway && this.swinging.length) this.solveSprings(dt);
-        else for (const s of this.swinging) s.state = null;
+        else {
+            for (const s of this.swinging) {
+                // Swung by the springs and left so while nothing poses it: back to its rest.
+                if (s.written && this.holds(s.bone, s.written)) {
+                    this.tmpQ.set(s.bone.q[0], s.bone.q[1], s.bone.q[2], s.bone.q[3]);
+                    s.bone.obj.transform.localRotQuat = this.tmpQ;
+                }
+                s.state = null;
+                s.written = null;
+            }
+        }
+    }
+
+    /** Whether a bone's turn is still the one given (the engine keeps a turn exactly as it is set). */
+    private holds(bone: Bone, q: Quat): boolean {
+        const r = bone.obj.transform.localRotQuat;
+        return r.x === q[0] && r.y === q[1] && r.z === q[2] && r.w === q[3];
+    }
+
+    /** The twist bones from their sources' turns as the clip has them this frame (whatever the clip gave the twist bones goes). */
+    private solveTwist() {
+        for (const w of this.twisting) {
+            const s = w.source.obj.transform.localRotQuat;
+            const q = twistShare(w.bone.q, w.axis, w.source.q, [s.x, s.y, s.z, s.w], w.sourceAxis, w.weight);
+            this.tmpQ.set(q[0], q[1], q[2], q[3]);
+            w.bone.obj.transform.localRotQuat = this.tmpQ;
+        }
     }
 
     private solveFace(dt: number) {
@@ -257,8 +315,10 @@ export class CharacterMotion {
         this.lastStep = dt;
         for (const s of this.swinging) {
             const t = s.bone.obj.transform;
-            // The pose the clip gave it this frame: what it swings around.
-            const pose: Quat = [t.localRotQuat.x, t.localRotQuat.y, t.localRotQuat.z, t.localRotQuat.w];
+            // The pose the clip gave it this frame: what it swings around. A bone still holding what was
+            // written here last frame was posed by nothing since (a model with no clip, or a clip without
+            // it): it swings round its rest, not round where it was left, which would sag further each frame.
+            const pose: Quat = s.written && this.holds(s.bone, s.written) ? [...s.bone.q] : [t.localRotQuat.x, t.localRotQuat.y, t.localRotQuat.z, t.localRotQuat.w];
             const parent = worldRotation((s.bone.parent?.obj ?? (s.bone.obj.parent?.object3D as Object3D)) || null);
             const head = position(s.bone.obj);
             const restDir = normalize(rotate(qmul(parent, pose), s.dir));
@@ -279,6 +339,7 @@ export class CharacterMotion {
             const local = qmul(qmul(qmul(qinv(parent), turn), parent), pose);
             this.tmpQ.set(local[0], local[1], local[2], local[3]);
             t.localRotQuat = this.tmpQ;
+            s.written = [t.localRotQuat.x, t.localRotQuat.y, t.localRotQuat.z, t.localRotQuat.w];
         }
     }
 }

@@ -217,7 +217,7 @@ A character file is one glTF 2.0 binary (`.glb`) with:
 
 | Part | Carries |
 |---|---|
-| `MGL_character` | license data (authors, terms, what others may do), humanoid bone roles (VRM 1.0 names), expressions, look-at, face tilt |
+| `MGL_character` | license data (authors, terms, what others may do), humanoid bone roles (VRM 1.0 names) and twist bones (`humanoid.twist`: a helper bone that turns about its length by a share of a humanoid bone's twist, as a forearm bone taking half of the wrist's; the editor drives them every frame), expressions, look-at, face tilt |
 | `MGL_materials_toon` | each material's Anime settings (only those that differ from its kind), its maps as textures, its layer |
 | `MGL_springs` | swing chains and colliders |
 | `_OUTLINE` vertex attribute | outline directions: VEC4 float, xyz the direction (in the mesh's space, or in the tangent frame where Outline Direction says so), w a reserved 1 that readers ignore |
@@ -235,7 +235,10 @@ A character file is one glTF 2.0 binary (`.glb`) with:
 - **Read:** drop the `.glb` or `.vrm` into the viewport.
 - What is written: the slots' Anime settings and maps, a slot's own color texture, the model's
   normal, mask and emission maps, alpha modes, the parts you hid are left out, the motion
-  settings (springs, expressions, blink).
+  settings (springs, expressions, blink, twist bones).
+- Humanoid bones a file does not name are guessed from the bone names (MMD, Biped, VRoid, Mixamo,
+  Unreal, Blender, and Unity's humanoid names such as `IndexProximal_L`; Unity's thumb starts at
+  its proximal, which is VRM 1.0's metacarpal).
 
 **License data.** Fill in **Character File** (authors, license URL, what is allowed) before you
 share a file. A model converted from somewhere else keeps its original terms in Source Terms; follow
