@@ -124,8 +124,8 @@ bones. The editor and Play load the model's GLB with those clips added, made in 
 (`engine/clips.ts`) once for every object showing that model with those sources; the model's file stays
 as it is and nothing is stored. A built game ships the model's file and the sources' files and makes
 the clips the same way. Inspector > Animation lists them, takes one out and adds a walk from a path
-asset; the paths are drawn on the floor under their models in the editor. The Edelweiss Walk example
-holds her VRM as it came and one path (`assets/a_edelweisspath1-walk.path.json`: a loop of 26.2 m in
+asset; the paths are drawn on the floor under their models in the editor. The Morgloid Walk example
+holds her character file as it came and one path (`assets/a_edelweisspath1-walk.path.json`: a loop of 26.2 m in
 34.4 s, three stops on the way): change the file and open the example again, and the walk is made
 again for her body.
 
