@@ -13,6 +13,7 @@ import { Color } from "../../../math/Color";
 import { RADIANS_TO_DEGREES } from "../../../math/MathUtil";
 import { Quaternion } from "../../../math/Quaternion";
 import { UUID } from "../../../util/Global";
+import { Reference } from "../../../util/Reference";
 import { GLTF_Info, GLTF_Node } from "./GLTFInfo";
 import { GLTFSubParser } from "./GLTFSubParser";
 import { dequantizeNormalized, fitIndices, toFloat32 } from "./GLTFQuantization";
@@ -727,13 +728,20 @@ export class GLTFSubParserConverter {
                 geometry.skinNames[i] = node.name;
             }
 
-            geometry.bindPose = new Array<Matrix4>(skin.inverseBindMatrices.length);
-            for (let i = 0; i < skin.inverseBindMatrices.length; i++) {
-                const m = skin.inverseBindMatrices[i];
-                let mat = new Matrix4();
-                mat.rawData.set(m);
-                geometry.bindPose[i] = mat;
+            // One bind pose for each skin, shared by its pieces: a matrix of
+            // the global table for every joint of every piece filled it (a
+            // figure in 160 pieces on 250 joints took 40,000 of them a load).
+            // Counted, so the last of its geometries destroyed frees it.
+            if (!skin._bindPose) {
+                skin._bindPose = new Array<Matrix4>(skin.inverseBindMatrices.length);
+                for (let i = 0; i < skin.inverseBindMatrices.length; i++) {
+                    let mat = new Matrix4();
+                    mat.rawData.set(skin.inverseBindMatrices[i]);
+                    skin._bindPose[i] = mat;
+                }
             }
+            geometry.bindPose = skin._bindPose;
+            Reference.getInstance().attached(geometry.bindPose, geometry);
         }
 
         let indicesAttribute = geometry.getAttribute(VertexAttributeName.indices);

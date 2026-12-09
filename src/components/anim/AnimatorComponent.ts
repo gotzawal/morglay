@@ -248,12 +248,32 @@ export class AnimatorComponent extends ComponentBase {
 
     private skeltonPoseObject3D: { [name: string]: Object3D } = {};
     private skeltonTPoseObject3D: { [name: string]: Object3D } = {};
+
+    /**
+     * The T-pose copies stand outside the scene, so nothing else destroys
+     * them: their matrices go back to the global table here.
+     */
+    private dropTPose() {
+        for (const path in this.skeltonTPoseObject3D) this.skeltonTPoseObject3D[path].destroy();
+        this.skeltonTPoseObject3D = {};
+    }
+
+    /** Release this animator, with its T-pose copies. */
+    public destroy(force?: boolean) {
+        this.dropTPose();
+        super.destroy(force);
+    }
+
     private buildSkeletonPose(): number[] {
         let list = [];
         // Reset map at start of each call so a stale entry from a
         // prior build doesn't leak into the new pose.
         this.skeltonPoseObject3D = {};
-        this.skeltonTPoseObject3D = {};
+        this.dropTPose();
+        // (each joint's inverse bind matrix is worked out in one matrix and
+        // kept as numbers: a matrix of the global table each was never given
+        // back)
+        const local = new Matrix4();
         for (const joint of this._avatar.boneData) {
             let obj = new Object3D();
 
@@ -331,11 +351,11 @@ export class AnimatorComponent extends ComponentBase {
             }
 
             list.push(obj.transform.worldMatrix.index);
-            let local = new Matrix4();
             local.copy(obj.transform.worldMatrix);
             local.invert();
-            this.inverseBindMatrices.push(local.rawData);
+            this.inverseBindMatrices.push(local.rawData.slice());
         }
+        Matrix4.freeIndex(local);
 
         // Force-update every joint's worldMatrix into the global matrix
         // table. buildSkeletonPose runs during glTF parsing (before the

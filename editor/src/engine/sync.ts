@@ -275,7 +275,10 @@ export class SceneSync extends Emitter<SyncEvents> {
     private overrides = 0;
     private weatherRain: RainVolume | null = null;
     private owner = new WeakMap<Object3D, string>();
+    /** The models of files, by asset id (or `clips|` and their sources' key): those asked for, and those loaded with the url each came from. */
     private prefabs = new Map<string, Promise<Object3D>>();
+    private loadedPrefabs = new Map<string, Object3D>();
+    private prefabUrls = new WeakMap<Object3D, string>();
     /** Models with the clips of their animations' sources, by the sources' key (core/clipSources.ts sourcesKey). */
     private clipModels = new Map<string, ClipModel>();
     /** Texture assets by `${asset}|${role}`: the texture, once it has data. */
@@ -584,6 +587,40 @@ export class SceneSync extends Emitter<SyncEvents> {
     private sweep() {
         this.sweepGeometries();
         this.sweepMaterials();
+        this.sweepPrefabs();
+    }
+
+    /**
+     * Forgets the models of files gone from the project that nothing shows
+     * (a file replaced by another, as a tool showing what it makes does on
+     * every change): each kept its shapes, maps and matrices for good.
+     */
+    private sweepPrefabs() {
+        const keep = new Set(this.store.doc.assets.map((a) => a.id));
+        for (const e of this.entries.values()) for (let m = e.model; m; m = m.previous ?? null) keep.add(m.asset);
+        for (const key of this.groupPrefabs.keys()) keep.add(key.slice(key.lastIndexOf('|') + 1));
+        for (const key of this.scatterModels.keys()) keep.add(key);
+        for (const key of Array.from(this.prefabs.keys())) if (!key.startsWith('clips|') && !keep.has(key)) this.dropPrefab(key);
+    }
+
+    /**
+     * Forgets a model (by its `prefabs` key; the engine forgets its file
+     * too) and destroys it once the GPU is done with it: what still shows
+     * its parts keeps them, as they are counted. (Like an instancing group's
+     * copy, its maps stay.)
+     */
+    private dropPrefab(key: string) {
+        const p = this.prefabs.get(key);
+        if (!p) return;
+        this.prefabs.delete(key);
+        this.loadedPrefabs.delete(key);
+        void p.then((prefab) => {
+            // (the engine gives every load of a url its one model: another key may have it too)
+            for (const other of this.loadedPrefabs.values()) if (other === prefab) return;
+            const url = this.prefabUrls.get(prefab);
+            if (url) this.runtime.engine.res.removePrefab(url);
+            this.disposeLater(prefab);
+        }, () => {});
     }
 
     /** The shared geometry of a shape. */
@@ -638,7 +675,7 @@ export class SceneSync extends Emitter<SyncEvents> {
      * it are rebuilt and materials showing it are recreated.
      */
     reloadAsset(id: string) {
-        this.prefabs.delete(id);
+        this.dropPrefab(id);
         // Clips made from it are made again.
         for (const key of Array.from(this.clipModels.keys())) if (key.includes(`"${id}:`)) this.dropClipModel(key);
         this.scatterModels.delete(id);
@@ -1277,7 +1314,7 @@ export class SceneSync extends Emitter<SyncEvents> {
         const made = this.clipModels.get(key);
         if (!made) return;
         this.clipModels.delete(key);
-        this.prefabs.delete(`clips|${key}`);
+        this.dropPrefab(`clips|${key}`);
         // Late enough for a load that already started from it.
         if (made.url) setTimeout(() => URL.revokeObjectURL(made.url.split('#')[0]), 30000);
     }
@@ -2514,13 +2551,15 @@ export class SceneSync extends Emitter<SyncEvents> {
                 if (!meta) throw new Error('Model asset is missing from this project.');
                 const res = this.runtime.engine.res;
                 let prefab: Object3D | null = null;
+                let from = '';
                 const made = clips ? this.clipModels.get(clips)?.url : undefined;
                 if (clips && !made) throw new Error('The clips of its animation are not made.');
-                if (made) prefab = await res.loadGltf(made);
+                if (made) prefab = await res.loadGltf((from = made));
                 const copy = made ? null : await this.textureSource?.model?.(meta).catch(() => null);
                 if (copy) {
                     try {
                         prefab = await res.loadGltf(copy);
+                        from = copy;
                     } catch (e) {
                         console.warn(`[editor] the compressed copy of "${meta.name}" failed, loading the file`, e);
                     }
@@ -2528,9 +2567,10 @@ export class SceneSync extends Emitter<SyncEvents> {
                 if (!prefab) {
                     const url = await getAssetUrl(meta);
                     if (!url) throw new Error(`"${meta.name}" is not stored in this browser.`);
-                    prefab = await res.loadGltf(url);
+                    prefab = await res.loadGltf((from = url));
                     this.textureSource?.used?.(meta, 'model');
                 }
+                this.prefabUrls.set(prefab, from);
                 normalizeModelMaterials(prefab, this.runtime.engine.context3D);
                 // Parts whose bounds hold what they draw are culled when out of view (their copies inherit it).
                 prefab.traverse((o: Object3D) => {
@@ -2540,7 +2580,10 @@ export class SceneSync extends Emitter<SyncEvents> {
                 });
                 return prefab;
             })();
-            p.catch(() => this.prefabs.delete(cacheKey));
+            const asked = p;
+            asked.then((prefab) => {
+                if (this.prefabs.get(cacheKey) === asked) this.loadedPrefabs.set(cacheKey, prefab);
+            }, () => this.prefabs.delete(cacheKey));
             this.prefabs.set(cacheKey, p);
         }
         return p;
