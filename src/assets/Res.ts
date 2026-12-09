@@ -150,6 +150,17 @@ export class Res {
         return this._prefabPool.get(name).instantiate();
     }
 
+    /**
+     * forget a model loaded from a url (loadGltf, loadObj...) and its parsed
+     * file: the next load of the url reads it again. The model is not
+     * destroyed; whoever shows it destroys it once nothing does.
+     * @param url the url it was loaded from
+     */
+    public removePrefab(url: string) {
+        this._prefabPool.delete(url);
+        this._gltfPool.delete(url);
+    }
+
 
     /**
      * load a file with a custom parser and return its parsed data

@@ -10,6 +10,7 @@ import { VertexAttributeData } from "./VertexAttributeData";
 import { ArrayBufferData } from "../../gfx/graphics/webGpu/core/buffer/ArrayBufferData";
 import { BlendShapeData } from "../../loader/parser/prefab/prefabData/BlendShapeData";
 import { Matrix4 } from "../../math/Matrix4";
+import { Reference } from "../../util/Reference";
 
 export type LODDescriptor = {
     indexStart: number;
@@ -425,5 +426,14 @@ export class GeometryBase {
 
         this._indicesBuffer = null;
         this._vertexBuffer = null;
+
+        // The bind pose's matrices go back to the global table with the last
+        // geometry holding them (a skin's pieces share one).
+        if (this.bindPose) {
+            const ref = Reference.getInstance();
+            ref.detached(this.bindPose, this);
+            if (!ref.hasReference(this.bindPose)) for (const m of this.bindPose) Matrix4.freeIndex(m);
+            this.bindPose = null;
+        }
     }
 }
