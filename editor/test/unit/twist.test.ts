@@ -4,7 +4,7 @@ import { mglExportInput, mglImportPlan } from '../../src/core/mglEditor';
 import { motionFromMgl, twistToFile } from '../../src/core/mglMotion';
 import { joinGlb, writeMgl } from '../../src/core/mglWrite';
 import { Motion } from '../../src/core/model';
-import { axisAngle, qmul, restAxis, rotate, twistAngle, twistShare, type Quat, type V3 } from '../../src/core/rigMotion';
+import { axisAngle, qmul, restAxis, rotate, turnShare, turnShareToward, twistAngle, twistShare, type Quat, type V3 } from '../../src/core/rigMotion';
 import { META, model } from './fixtures/mglModel';
 
 const X: V3 = [1, 0, 0];
@@ -47,6 +47,35 @@ describe('twist bones: the math', () => {
         // A last bone with no parent's axis: on the way it came.
         close(restAxis([], [0, 0, 0, 1], [0, 0.1, 0], null), [0, 1, 0]);
         close(rotate(axisAngle(Z, Math.PI / 2), restAxis([], axisAngle(Z, Math.PI / 2), [0, 0, 0], X)), X);
+    });
+
+    it("turns a share bone by its share of its source's whole turn, as their parent sees it", () => {
+        // The source rests turned 90° about Z; the clip turns it 0.8 about the parent's X on top (a raise, not a twist).
+        const sourceRest = axisAngle(Z, Math.PI / 2);
+        const pose = qmul(axisAngle(X, 0.8), sourceRest);
+        // The helper rests turned otherwise; it takes half the turn, about the same axis of the parent's.
+        const rest = axisAngle(Y, 0.3);
+        sameTurn(turnShare(rest, sourceRest, pose, 0.5), qmul(axisAngle(X, 0.4), rest));
+        // At rest nothing, all of it at 1, and past half a turn the short way round.
+        sameTurn(turnShare(rest, sourceRest, sourceRest, 0.5), rest);
+        sameTurn(turnShare(rest, sourceRest, pose, 1), qmul(axisAngle(X, 0.8), rest));
+        sameTurn(turnShare(rest, sourceRest, qmul(axisAngle(X, 3.5), sourceRest), 0.5), qmul(axisAngle(X, (3.5 - 2 * Math.PI) / 2), rest));
+    });
+
+    it('turns a share bone that stands for one side more as its source swings away from that side', () => {
+        // The source runs along X; the share was set with it so; the helper stands for its underside (-Y) and takes 0.3 more.
+        const rest = axisAngle(Y, 0.3), sourceRest: Quat = [0, 0, 0, 1], under: V3 = [0, -1, 0];
+        sameTurn(turnShareToward(rest, sourceRest, axisAngle(Z, 0.6), X, 0.5, X, under, 0.3), qmul(axisAngle(Z, 0.6 * 0.8), rest));
+        // (swinging toward its side or across it, as a plain share bone)
+        sameTurn(turnShareToward(rest, sourceRest, axisAngle(Z, -0.6), X, 0.5, X, under, 0.3), turnShare(rest, sourceRest, axisAngle(Z, -0.6), 0.5));
+        sameTurn(turnShareToward(rest, sourceRest, axisAngle(Y, -0.6), X, 0.5, X, under, 0.3), turnShare(rest, sourceRest, axisAngle(Y, -0.6), 0.5));
+        // (as much away from it as across it: that share of the more)
+        const slant: V3 = [0, -Math.SQRT1_2, Math.SQRT1_2];
+        sameTurn(turnShareToward(rest, sourceRest, axisAngle(slant, 0.6), X, 0.5, X, under, 0.3), qmul(axisAngle(slant, 0.6 * (0.5 + 0.3 * Math.SQRT1_2)), rest));
+        // Set with the source let down: there it turns as a plain share bone; swinging back up, away from its underside, 0.3 more of that swing.
+        const set = axisAngle(Z, -1.2), along = rotate(set, X), side = rotate(set, under);
+        sameTurn(turnShareToward(rest, sourceRest, set, X, 0.5, along, side, 0.3), turnShare(rest, sourceRest, set, 0.5));
+        sameTurn(turnShareToward(rest, sourceRest, qmul(axisAngle(Z, 0.6), set), X, 0.5, along, side, 0.3), qmul(axisAngle(Z, -0.6 * 0.5 + 0.6 * 0.3), rest));
     });
 });
 
@@ -103,5 +132,34 @@ describe('twist bones between the editor and the file', () => {
         expect(notes.join('\n')).toMatch(/hair1 is not a humanoid bone/);
         expect(notes.join('\n')).toMatch(/Nowhere: no such bone/);
         expect(twistToFile(readMgl(plain).json, [], input.character.humanoid!.bones)).toEqual({ twist: [], notes: [] });
+    });
+});
+
+describe('share bones (twist bones that take the whole turn) between the editor and the file', () => {
+    it('keep that they take the whole turn, in and out', () => {
+        const { glb, twistNode } = twistModel();
+        const file = readMgl(glb);
+        const whole = { ...file.character!, humanoid: { ...file.character!.humanoid, twist: [{ of: 'leftHand', node: twistNode, weight: 0.5, whole: true }] } };
+        expect(motionFromMgl(file.json, whole, null).twist).toEqual([{ bone: 'LeftForeArmTwist', of: 'LeftHand', weight: 0.5, whole: true }]);
+        const doc = { asset: 'a_model', materials: {} } as any;
+        const motion = Motion.parse({ twist: [{ bone: 'LeftForeArmTwist', of: 'LeftHand', weight: 0.5, whole: true }] });
+        const edited = mglExportInput({ glb, name: 'Test', model: doc, motion, images: new Map() });
+        expect(edited.input.character.humanoid!.twist).toEqual([{ of: 'leftHand', node: twistNode, weight: 0.5, whole: true }]);
+        const out = writeMgl(edited.input);
+        expect(out.report.errors).toEqual([]);
+        expect(readMgl(out.glb).character!.humanoid.twist).toEqual([{ of: 'leftHand', node: twistNode, weight: 0.5, whole: true }]);
+    });
+
+    it('keep the side one stands for, in and out (all of it, or none when a part is missing)', () => {
+        const { glb, twistNode } = twistModel();
+        const file = readMgl(glb), side = { along: [0.34, -0.94, 0] as V3, toward: [-0.94, -0.34, 0] as V3, gain: 0.3 };
+        const withSide = (t: object[]) => ({ ...file.character!, humanoid: { ...file.character!.humanoid, twist: t as any } });
+        expect(motionFromMgl(file.json, withSide([{ of: 'leftHand', node: twistNode, weight: 0.5, whole: true, ...side }]), null).twist).toEqual([{ bone: 'LeftForeArmTwist', of: 'LeftHand', weight: 0.5, whole: true, ...side }]);
+        expect(motionFromMgl(file.json, withSide([{ of: 'leftHand', node: twistNode, weight: 0.5, whole: true, along: side.along, gain: 0.3 }]), null).twist).toEqual([{ bone: 'LeftForeArmTwist', of: 'LeftHand', weight: 0.5, whole: true }]);
+        const doc = { asset: 'a_model', materials: {} } as any;
+        const motion = Motion.parse({ twist: [{ bone: 'LeftForeArmTwist', of: 'LeftHand', weight: 0.5, whole: true, ...side }] });
+        const out = writeMgl(mglExportInput({ glb, name: 'Test', model: doc, motion, images: new Map() }).input);
+        expect(out.report.errors).toEqual([]);
+        expect(readMgl(out.glb).character!.humanoid.twist).toEqual([{ of: 'leftHand', node: twistNode, weight: 0.5, whole: true, ...side }]);
     });
 });

@@ -69,6 +69,13 @@ export interface MotionFromFile {
     notes: string[];
 }
 
+/** A share bone's side (Motion.twist `along`, `toward`, `gain`), as the file and the editor both carry it: all three or none. */
+function sideOf(t: { along?: unknown; toward?: unknown; gain?: unknown }): { along?: V3; toward?: V3; gain?: number } {
+    const v3 = (v: unknown): V3 | null => (Array.isArray(v) && v.length === 3 && v.every((x) => Number.isFinite(x)) ? [v[0], v[1], v[2]] : null);
+    const along = v3(t.along), toward = v3(t.toward), gain = typeof t.gain === 'number' && Number.isFinite(t.gain) ? t.gain : 0;
+    return along && toward && gain ? { along, toward, gain } : {};
+}
+
 export function motionFromMgl(json: any, character: MglCharacter | null, springs: MglSprings | null): MotionFromFile {
     const s = restSkeleton(json);
     const notes: string[] = [];
@@ -135,7 +142,7 @@ export function motionFromMgl(json: any, character: MglCharacter | null, springs
         const bone = s.names[t.node];
         const of = s.names[roles[t.of]?.node ?? -1];
         if (bone === undefined || of === undefined || !Number.isFinite(t.weight)) notes.push(`twist bone ${bone ?? `node ${t.node}`}: no ${bone === undefined ? 'such node' : `humanoid bone ${t.of}`}, left out`);
-        else twist.push({ bone, of, weight: t.weight });
+        else twist.push({ bone, of, weight: t.weight, ...(t.whole ? { whole: true, ...sideOf(t) } : {}) });
     }
     if (twist.length > 64) notes.push(`${twist.length} twist bones: the editor keeps 64`);
     return { springs: list.slice(0, 32), colliders: colliders.slice(0, 64), expressions, blink: !!ex?.blink, twist: twist.slice(0, 64), notes };
@@ -272,7 +279,7 @@ export function twistToFile(json: any, twist: readonly TwistBoneDoc[], bones: Mg
         const of = source === undefined ? undefined : roleOf.get(source);
         if (node === undefined) notes.push(`twist bone ${t.bone}: no such bone`);
         else if (of === undefined) notes.push(`twist bone ${t.bone}: ${t.of} is not a humanoid bone, left out`);
-        else out.push({ of, node, weight: t.weight });
+        else out.push({ of, node, weight: t.weight, ...(t.whole ? { whole: true, ...sideOf(t) } : {}) });
     }
     return { twist: out, notes };
 }

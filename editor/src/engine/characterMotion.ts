@@ -2,7 +2,7 @@ import { Quaternion, Time, Vector3, type AnimatorComponent, type Object3D } from
 import type { MotionDoc, SpringGroupDoc } from '../core/model';
 import {
     BLINK_SECONDS, blinkCurve, boneMatcher, length, normalize, pushOut, qinv, qmul, restAxis, rotate, rotationBetween, rotationOf, springRest, springStep, sub,
-    twistShare, type Quat, type SpringState, type V3,
+    turnShare, turnShareToward, twistShare, type Quat, type SpringState, type V3,
 } from '../core/rigMotion';
 
 // A model's motion on top of its clip (NodeDoc.motion): twist bones that
@@ -66,6 +66,10 @@ interface Twisting {
     /** Which way each runs along itself at rest, in its own frame. */
     axis: V3;
     sourceAxis: V3;
+    /** It takes its share of its source's whole turn, not only of its twist. */
+    whole: boolean;
+    /** Taking the whole turn, the side of the joint it stands for (more of the turn as its source swings away from it). */
+    side: { along: V3; toward: V3; gain: number } | null;
 }
 
 /** A bone's head must not jump further than this in a frame (a clip that loops back to its start): the springs start over. */
@@ -201,11 +205,13 @@ export class CharacterMotion {
             this.swinging.push({ bone, group: found.g, dir, len, state: null, hits: this.colliders.filter((c) => hitSets(found.g).has(c.set)), written: null });
         }
 
-        // ---- twist bones: each turns about its length by its share of its source's twist
-        const axes = new Map<Bone, V3>();
+        // ---- twist bones: each turns about its length by its share of its source's twist (or by its share of its
+        // source's whole turn). A bone's length runs toward the bones under it that carry the skeleton on, not
+        // toward chains hanging from it to swing (a sleeve's, off to the side of an arm).
+        const axes = new Map<Bone, V3>(), swung = new Set(this.swinging.map((s) => s.bone));
         const axisOf = (b: Bone): V3 => {
             let a = axes.get(b);
-            if (!a) axes.set(b, (a = restAxis((children.get(b) ?? []).map((c) => c.t), b.q, b.t, b.parent ? axisOf(b.parent) : null)));
+            if (!a) axes.set(b, (a = restAxis((children.get(b) ?? []).filter((c) => !swung.has(c)).map((c) => c.t), b.q, b.t, b.parent ? axisOf(b.parent) : null)));
             return a;
         };
         this.twisting = [];
@@ -213,7 +219,8 @@ export class CharacterMotion {
             const bone = this.bones.get(t.bone);
             const source = this.bones.get(t.of);
             if (!bone || !source || bone === source || !t.weight) continue;
-            this.twisting.push({ bone, source, weight: t.weight, axis: axisOf(bone), sourceAxis: axisOf(source) });
+            const side = t.whole && t.along && t.toward && t.gain ? { along: t.along as V3, toward: t.toward as V3, gain: t.gain } : null;
+            this.twisting.push({ bone, source, weight: t.weight, axis: axisOf(bone), sourceAxis: axisOf(source), whole: !!t.whole, side });
         }
 
         // ---- the face: every bone an expression moves, with its offsets in its parent's space
@@ -260,7 +267,12 @@ export class CharacterMotion {
     private solveTwist() {
         for (const w of this.twisting) {
             const s = w.source.obj.transform.localRotQuat;
-            const q = twistShare(w.bone.q, w.axis, w.source.q, [s.x, s.y, s.z, s.w], w.sourceAxis, w.weight);
+            const pose: Quat = [s.x, s.y, s.z, s.w];
+            const q = !w.whole
+                ? twistShare(w.bone.q, w.axis, w.source.q, pose, w.sourceAxis, w.weight)
+                : w.side
+                  ? turnShareToward(w.bone.q, w.source.q, pose, w.sourceAxis, w.weight, w.side.along, w.side.toward, w.side.gain)
+                  : turnShare(w.bone.q, w.source.q, pose, w.weight);
             this.tmpQ.set(q[0], q[1], q[2], q[3]);
             w.bone.obj.transform.localRotQuat = this.tmpQ;
         }

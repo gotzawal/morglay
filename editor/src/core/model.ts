@@ -644,13 +644,21 @@ export type SpringColliderDoc = z.output<typeof SpringCollider>;
 /**
  * A twist bone: a helper along a limb that turns about its own length by a
  * share of a joint's twist (a forearm bone taking half of the wrist's), so the
- * skin twists along the limb instead of only at the joint. Character files
- * carry them with their humanoid bones (MGL_character.humanoid.twist).
+ * skin twists along the limb instead of only at the joint. One that takes its
+ * share of the whole turn (`whole`) is a helper beside a joint, under the same
+ * parent as the bone it follows: under a shoulder, as the upper arm is, taking
+ * half of the arm's turn, so the cloth or skin weighted to it between the
+ * trunk and the arm bends round instead of folding in. Character files carry
+ * them with their humanoid bones (MGL_character.humanoid.twist).
  */
 export const TwistBone = z.object({
     bone: text('', 200, { description: 'The twist bone.' }),
     of: text('', 200, { description: 'The bone whose twist it takes a share of (the hand, the lower arm ...).' }),
     weight: num(0.5, -2, 2, { step: 0.05, description: 'Its share of that bone\'s twist about its length: 0.5 turns half as far.' }),
+    whole: bool(false, { description: 'Takes its share of the whole turn of that bone, as their parent sees it, not only of its twist (it sits under the same parent: a helper at a shoulder taking half of the arm\'s turn).' }).optional(),
+    along: vec3([0, 0, 0], { precision: 4, description: 'With Whole and Toward: which way that bone ran at the pose the share was set for, as their parent sees it.' }).optional(),
+    toward: vec3([0, 0, 0], { precision: 4, description: 'With Whole: the side of the joint it stands for, across Along, as their parent sees it. As that bone swings away from this side the helper takes Gain more of the swing (from Along): cloth behind an arm going forward is pulled along. Swinging toward it, it takes its share only (the cloth there is pressed and gathers).' }).optional(),
+    gain: num(0, 0, 1, { step: 0.05, description: 'With Toward: how much more of the swing it takes as that bone swings straight away from its side.' }).optional(),
 });
 export type TwistBoneDoc = z.output<typeof TwistBone>;
 

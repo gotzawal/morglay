@@ -97,7 +97,7 @@ export function humanoidParents(bone: string): string[] {
 
 export interface MglHumanoid {
     bones: Record<string, { node: number }>;
-    twist?: { of: string; node: number; weight: number }[];
+    twist?: { of: string; node: number; weight: number; whole?: boolean; along?: number[]; toward?: number[]; gain?: number }[];
     restPose?: 'T' | 'A' | 'other';
 }
 

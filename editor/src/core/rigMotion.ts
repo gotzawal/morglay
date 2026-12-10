@@ -119,6 +119,45 @@ export function twistShare(rest: Quat, axis: V3, sourceRest: Quat, sourcePose: Q
 }
 
 /**
+ * A share bone's rotation in its parent (core/model.ts Motion.twist, `whole`):
+ * its rest rotation turned by `weight` of the whole turn its source has made
+ * from its rest, as their parent sees it (the source under the same parent: a
+ * helper under a shoulder, as the upper arm is, taking half of the arm's
+ * turn). The turn is taken the short way round.
+ */
+export function turnShare(rest: Quat, sourceRest: Quat, sourcePose: Quat, weight: number): Quat {
+    return qnormalize(qmul(turnPart(qmul(sourcePose, qinv(sourceRest)), weight), rest));
+}
+
+/** `share` of a rotation, taken the short way round (about the same axis, that share of the angle). */
+export function turnPart(q: Quat, share: number): Quat {
+    const d: Quat = q[3] < 0 ? [-q[0], -q[1], -q[2], -q[3]] : q;
+    const s = Math.hypot(d[0], d[1], d[2]);
+    if (s < 1e-12) return [0, 0, 0, 1];
+    return axisAngle([d[0] / s, d[1] / s, d[2] / s], share * 2 * Math.atan2(s, d[3]));
+}
+
+/**
+ * A share bone that stands for one side of a joint (core/model.ts Motion.twist,
+ * `whole` with `toward`): as its source swings away from that side it takes
+ * more of the turn (cloth behind an arm that goes forward is pulled along with
+ * it). On top of `weight` of the whole turn (turnShare), it turns by `gain` of
+ * the source's swing from the way it ran at the pose the share was set for
+ * (`along`, as their parent sees it), times how straight away from the side
+ * `toward` (across `along`, as their parent sees it) that swing goes: all of it
+ * straight away, none across or toward it (the cloth an arm comes against is
+ * pressed by it and gathers; taking less would leave it behind, for the arm to
+ * come through). `sourceAxis` is the way the source runs along itself, in its
+ * own frame.
+ */
+export function turnShareToward(rest: Quat, sourceRest: Quat, sourcePose: Quat, sourceAxis: V3, weight: number, along: V3, toward: V3, gain: number): Quat {
+    const base = turnShare(rest, sourceRest, sourcePose, weight), r = normalize(along), a = normalize(rotate(sourcePose, sourceAxis));
+    const across = sub(a, scale(r, dot(a, r))), l = length(across);
+    if (!gain || l < 1e-9) return base;
+    return qnormalize(qmul(turnPart(rotationBetween(r, a), (gain * Math.max(0, -dot(normalize(toward), across))) / l), base));
+}
+
+/**
  * Whether a bone's name is one of a group's: the group names its bones as
  * patterns separated by commas or spaces, where * stands for any run of
  * characters ("hair_* ribbon_L_*_jnt").

@@ -217,7 +217,7 @@ A character file is one glTF 2.0 binary (`.glb`) with:
 
 | Part | Carries |
 |---|---|
-| `MGL_character` | license data (authors, terms, what others may do), humanoid bone roles (VRM 1.0 names) and twist bones (`humanoid.twist`: a helper bone that turns about its length by a share of a humanoid bone's twist, as a forearm bone taking half of the wrist's; the editor drives them every frame), expressions, look-at, face tilt |
+| `MGL_character` | license data (authors, terms, what others may do), humanoid bone roles (VRM 1.0 names) and twist bones (`humanoid.twist`: a helper bone that turns about its length by a share of a humanoid bone's twist, as a forearm bone taking half of the wrist's; with `whole`, by a share of the bone's whole turn, beside it under the same parent, as a helper at a shoulder taking half of the arm's, and with `toward` (`along`, `gain`) more of it as the bone swings away from one side of the joint, as cloth behind an arm going forward is pulled along; the editor drives them every frame), expressions, look-at, face tilt |
 | `MGL_materials_toon` | each material's Anime settings (only those that differ from its kind), its maps as textures, its layer |
 | `MGL_springs` | swing chains and colliders |
 | `_OUTLINE` vertex attribute | outline directions: VEC4 float, xyz the direction (in the mesh's space, or in the tangent frame where Outline Direction says so), w a reserved 1 that readers ignore |
