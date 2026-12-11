@@ -10,11 +10,16 @@
 //   face does not do yet: they stay in the file as they were),
 // - twist bones: the editor names a twist bone and the bone it takes a share
 //   of; the file's humanoid data names the twist bone's node and its source's
-//   humanoid bone.
+//   humanoid bone,
+// - lift: the editor names the bone that rises and the one it rises with;
+//   the file names their humanoid bones,
+// - pose shapes: the editor names the bones and the meshes (their nodes),
+//   its ways in the model's axes; the file names humanoid bones and mesh
+//   nodes by number, its ways in the scene's axes.
 
 import { BLINK_SECONDS, boneMatcher, qinv, qmul, rotate, sub, type Quat, type V3 } from './rigMotion';
 import { EXPRESSION_PRESETS, matrixRotation, parentsOf, restMatrices, type MglCharacter, type MglExpression, type MglHumanoid, type MglSprings } from './mgl';
-import type { MotionDoc, SpringColliderDoc, SpringGroupDoc, TwistBoneDoc } from './model';
+import type { LiftBoneDoc, MotionDoc, PoseShapeDoc, SpringColliderDoc, SpringGroupDoc, TwistBoneDoc } from './model';
 
 /** The nodes of a file at rest, in the model's axes (the frame its skeleton hangs in). */
 export interface RestSkeleton {
@@ -23,6 +28,8 @@ export interface RestSkeleton {
     rot: Quat[];
     pos: V3[];
     byName: Map<string, number>;
+    /** The turn from the scene's axes into the model's. */
+    toModel: Quat;
 }
 
 /**
@@ -48,6 +55,7 @@ export function restSkeleton(json: any): RestSkeleton {
         rot: world.map((m) => qmul(toModel, matrixRotation(m))),
         pos: world.map((m) => rotate(toModel, sub([m[12], m[13], m[14]], origin))),
         byName,
+        toModel,
     };
 }
 
@@ -66,7 +74,23 @@ export interface MotionFromFile {
     expressions: Record<string, Record<string, V3>>;
     blink: boolean;
     twist: TwistBoneDoc[];
+    lift: LiftBoneDoc[];
+    poseShapes: PoseShapeDoc[];
     notes: string[];
+}
+
+/** Over how many degrees a lift comes in, when the file does not say: none, it rises at the full rate from its start. */
+export const LIFT_EASE = 0;
+
+/**
+ * How a share bone takes its turn (Motion.twist `swing`, and its side: `along`, `toward`, `gain`), as the file and the
+ * editor both carry it: a side is all three or none; one taking the swing only may have `along` without a side.
+ */
+function sideOf(t: { swing?: unknown; along?: unknown; toward?: unknown; gain?: unknown }): { swing?: true; along?: V3; toward?: V3; gain?: number } {
+    const v3 = (v: unknown): V3 | null => (Array.isArray(v) && v.length === 3 && v.every((x) => Number.isFinite(x)) ? [v[0], v[1], v[2]] : null);
+    const along = v3(t.along), toward = v3(t.toward), gain = typeof t.gain === 'number' && Number.isFinite(t.gain) ? t.gain : 0;
+    const there = along && Math.hypot(along[0], along[1], along[2]) > 1e-9 ? along : null, side = there && toward && gain ? { along: there, toward, gain } : {};
+    return t.swing === true ? { swing: true, ...(there ? { along: there } : {}), ...side } : side;
 }
 
 export function motionFromMgl(json: any, character: MglCharacter | null, springs: MglSprings | null): MotionFromFile {
@@ -93,10 +117,10 @@ export function motionFromMgl(json: any, character: MglCharacter | null, springs
         const root = s.names[c.root];
         if (root === undefined) continue;
         const hit = (c.colliders ?? []).join(' ');
-        const key = JSON.stringify([c.period, c.damping, c.gravity, c.drag, c.maxAngle, c.radius, hit]);
+        const key = JSON.stringify([c.period, c.damping, c.gravity, c.drag, c.maxAngle, c.radius, hit, !!c.rests, !!c.solids]);
         let entry = groups.get(key);
         if (!entry) {
-            entry = { g: { bones: '', chains: '', period: c.period, damping: c.damping, gravity: c.gravity, drag: c.drag, limit: c.maxAngle, radius: c.radius, hit }, roots: [] };
+            entry = { g: { bones: '', chains: '', period: c.period, damping: c.damping, gravity: c.gravity, drag: c.drag, limit: c.maxAngle, radius: c.radius, hit, rests: !!c.rests, solids: !!c.solids }, roots: [] };
             groups.set(key, entry);
         }
         entry.roots.push(asPattern(root));
@@ -135,10 +159,46 @@ export function motionFromMgl(json: any, character: MglCharacter | null, springs
         const bone = s.names[t.node];
         const of = s.names[roles[t.of]?.node ?? -1];
         if (bone === undefined || of === undefined || !Number.isFinite(t.weight)) notes.push(`twist bone ${bone ?? `node ${t.node}`}: no ${bone === undefined ? 'such node' : `humanoid bone ${t.of}`}, left out`);
-        else twist.push({ bone, of, weight: t.weight });
+        else twist.push({ bone, of, weight: t.weight, ...(t.whole ? { whole: true, ...sideOf(t) } : {}) });
     }
     if (twist.length > 64) notes.push(`${twist.length} twist bones: the editor keeps 64`);
-    return { springs: list.slice(0, 32), colliders: colliders.slice(0, 64), expressions, blink: !!ex?.blink, twist: twist.slice(0, 64), notes };
+
+    // ---- bones that rise with a limb: both by name, the scene's up in the model's axes
+    const lift: LiftBoneDoc[] = [];
+    for (const l of character?.humanoid?.lift ?? []) {
+        const bone = s.names[roles[l.bone]?.node ?? -1];
+        const of = s.names[roles[l.of]?.node ?? -1];
+        if (bone === undefined || of === undefined || !Number.isFinite(l.share)) notes.push(`lift of ${l.of}: no humanoid bone ${bone === undefined ? l.bone : l.of}, left out`);
+        else lift.push({ bone, of, share: Math.min(1, Math.max(0, l.share)), ease: Number.isFinite(l.ease) ? Math.min(90, Math.max(0, l.ease!)) : LIFT_EASE, ...(Number.isFinite(l.from) && l.from ? { from: Math.min(90, Math.max(-90, l.from!)) } : {}), up: round(rotate(s.toModel, [0, 1, 0])) });
+    }
+
+    // ---- pose shapes: the bones by name, the ways in the model's axes, each key's targets by its mesh's node name
+    const poseShapes: PoseShapeDoc[] = [];
+    const inModel = (v: readonly number[]): V3 => round(rotate(s.toModel, [v[0], v[1], v[2]]));
+    for (const [i, p] of (character?.poseShapes ?? []).entries()) {
+        const bone = s.names[roles[p.bone]?.node ?? -1];
+        const from = s.names[roles[p.from]?.node ?? -1];
+        if (bone === undefined || from === undefined) {
+            notes.push(`pose shapes ${i}: no humanoid bone ${bone === undefined ? p.bone : p.from}, left out`);
+            continue;
+        }
+        const binds = (p.binds ?? []).map((key) => key.flatMap((b) => (s.names[b.node] !== undefined ? [{ mesh: s.names[b.node], index: b.index }] : [])));
+        // (a move is in its bone's parent's axes: the same in the file and the editor)
+        const moves = (p.moves ?? []).map((key) => key.flatMap((m) => (s.names[m.node] !== undefined ? [{ bone: s.names[m.node], shift: [m.shift[0], m.shift[1], m.shift[2]] as V3 }] : [])));
+        poseShapes.push({
+            bone,
+            from,
+            kind: p.kind,
+            axis: inModel(p.axis),
+            ways: (p.ways ?? []).map(inModel),
+            faces: (p.faces ?? []).map((f) => [f[0], f[1], f[2]]),
+            angles: [...(p.angles ?? [])],
+            binds,
+            moves,
+        });
+    }
+    if (poseShapes.length > 32) notes.push(`${poseShapes.length} limbs' pose shapes: the editor keeps 32`);
+    return { springs: list.slice(0, 32), colliders: colliders.slice(0, 64), expressions, blink: !!ex?.blink, twist: twist.slice(0, 64), lift: lift.slice(0, 8), poseShapes: poseShapes.slice(0, 32), notes };
 }
 
 // ---------------------------------------------------------------- editor to file
@@ -200,7 +260,7 @@ export function mglFromMotion(json: any, motion: Pick<MotionDoc, 'springs' | 'co
         for (const i of members) {
             taken.add(i);
             if (members.has(s.parent[i])) continue;
-            chains.push({ name: s.names[i], root: i, period: g.period, damping: g.damping, gravity: g.gravity, drag: g.drag, maxAngle: g.limit, radius: g.radius, ...(hit.length ? { colliders: hit } : {}) });
+            chains.push({ name: s.names[i], root: i, period: g.period, damping: g.damping, gravity: g.gravity, drag: g.drag, maxAngle: g.limit, radius: g.radius, ...(hit.length ? { colliders: hit } : {}), ...(g.rests ? { rests: true } : {}), ...(g.solids ? { solids: true } : {}) });
         }
     }
     const springs: MglSprings | null = chains.length || colliders.length ? { chains, ...(colliders.length ? { colliders } : {}) } : null;
@@ -272,7 +332,25 @@ export function twistToFile(json: any, twist: readonly TwistBoneDoc[], bones: Mg
         const of = source === undefined ? undefined : roleOf.get(source);
         if (node === undefined) notes.push(`twist bone ${t.bone}: no such bone`);
         else if (of === undefined) notes.push(`twist bone ${t.bone}: ${t.of} is not a humanoid bone, left out`);
-        else out.push({ of, node, weight: t.weight });
+        else out.push({ of, node, weight: t.weight, ...(t.whole ? { whole: true, ...sideOf(t) } : {}) });
     }
     return { twist: out, notes };
+}
+
+/**
+ * The file's lifts from the editor's (core/model.ts Motion.lift): each bone
+ * by the humanoid bone `bones` give it.
+ */
+export function liftToFile(json: any, lift: readonly LiftBoneDoc[], bones: MglHumanoid['bones']): { lift: NonNullable<MglHumanoid['lift']>; notes: string[] } {
+    const s = restSkeleton(json);
+    const roleOf = new Map<number, string>(Object.entries(bones).map(([role, b]) => [b.node, role]));
+    const role = (name: string) => { const n = s.byName.get(name); return n === undefined ? undefined : roleOf.get(n); };
+    const out: NonNullable<MglHumanoid['lift']> = [];
+    const notes: string[] = [];
+    for (const l of lift) {
+        const bone = role(l.bone), of = role(l.of);
+        if (bone === undefined || of === undefined) notes.push(`lift of ${l.of}: ${bone === undefined ? l.bone : l.of} is not a humanoid bone, left out`);
+        else out.push({ bone, of, share: l.share, ...(l.ease !== LIFT_EASE ? { ease: l.ease } : {}), ...(l.from ? { from: l.from } : {}) });
+    }
+    return { lift: out, notes };
 }

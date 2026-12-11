@@ -97,7 +97,13 @@ export function humanoidParents(bone: string): string[] {
 
 export interface MglHumanoid {
     bones: Record<string, { node: number }>;
-    twist?: { of: string; node: number; weight: number }[];
+    twist?: { of: string; node: number; weight: number; whole?: boolean; swing?: boolean; along?: number[]; toward?: number[]; gain?: number }[];
+    /**
+     * Bones that rise with a limb (CHARACTERS.md 4, lift): the humanoid bone `bone` (a shoulder) turns up by `share`
+     * of how far above level the humanoid bone right under it, `of` (its upper arm), points, coming in over the first
+     * `ease` degrees (none if not given); `of` keeps pointing as it was posed.
+     */
+    lift?: { bone: string; of: string; share: number; ease?: number; from?: number }[];
     restPose?: 'T' | 'A' | 'other';
 }
 
@@ -120,6 +126,30 @@ export interface MglExpression {
     overrideMouth?: OverrideMode;
 }
 
+/**
+ * Shapes a limb's pose weighs (CHARACTERS.md 4, pose shapes): morph targets set by how a humanoid bone stands as another
+ * (`from`, one of its ancestors) sees it: its way at rest (`axis`, the scene's axes at rest) turned as it has turned from rest,
+ * the turn `from` has made from rest taken back. 'swing': among the ways `ways` (unit, the same axes) joined in the
+ * triangles `faces` (three of them each, round outward, together all round), the triangle the way points through,
+ * each corner weighed as the way points nearer it. 'bend': the angle (degrees) the way makes with `axis`, between the
+ * two of `angles` (rising) it falls between, at an end below or past them. Each key (a way, an angle) sets the morph
+ * targets `binds` names to its weight (a key with none: the mesh as it is); a target set by several keys adds them up.
+ * Each key may move bones too (`moves`: bones that stand elsewhere in that pose, a swinging chain's say, which then
+ * swings from there): each by its weight of `shift` (m, in the bone's parent's axes at rest) from where it stands at
+ * rest; a bone several keys move takes their moves added up.
+ */
+export interface MglPoseShape {
+    bone: string;
+    from: string;
+    kind: 'swing' | 'bend';
+    axis: [number, number, number];
+    ways?: [number, number, number][];
+    faces?: [number, number, number][];
+    angles?: number[];
+    binds: { node: number; index: number }[][];
+    moves?: { node: number; shift: [number, number, number] }[][];
+}
+
 export interface MglCharacter {
     specVersion: string;
     meta: MglMeta;
@@ -133,12 +163,13 @@ export interface MglCharacter {
         blink?: { expression?: string; interval?: [number, number]; duration?: number };
     };
     lookAt?: { type: 'bone' | 'expression'; offsetFromHeadBone?: [number, number, number]; yaw?: { inner: number; outer: number }; pitch?: { up: number; down: number } };
+    poseShapes?: MglPoseShape[];
 }
 
 // ------------------------------------------------------------------ MGL_springs
 
 export interface MglSprings {
-    chains: { name?: string; root: number; period: number; damping: number; gravity: number; drag: number; maxAngle: number; radius: number; colliders?: string[] }[];
+    chains: { name?: string; root: number; period: number; damping: number; gravity: number; drag: number; maxAngle: number; radius: number; colliders?: string[]; rests?: boolean; solids?: boolean }[];
     colliders?: { name: string; node: number; shape: 'sphere' | 'capsule'; offset?: [number, number, number]; tail?: [number, number, number]; radius: number }[];
 }
 
@@ -360,6 +391,14 @@ export function checkMgl(json: any, bin: Uint8Array | null = null): MglReport {
             if (!bones[t.of]) errors.push(`twist of ${t.of}: no such humanoid bone`);
             if (!validNode(t.node)) errors.push(`twist of ${t.of}: no such node`);
         }
+        for (const l of ch.humanoid?.lift ?? []) {
+            if (!bones[l.bone]) errors.push(`lift of ${l.of}: no humanoid bone ${l.bone}`);
+            else if (!bones[l.of]) errors.push(`lift of ${l.of}: no such humanoid bone`);
+            else if (parent[bones[l.of].node] !== bones[l.bone].node) errors.push(`lift of ${l.of}: it is not right under ${l.bone}`);
+            if (!(l.share >= 0 && l.share <= 1)) errors.push(`lift of ${l.of}: its share must be from 0 to 1`);
+            if (l.ease !== undefined && !(l.ease >= 0 && l.ease <= 90)) errors.push(`lift of ${l.of}: its ease must be from 0 to 90 degrees`);
+            if (l.from !== undefined && !(l.from >= -90 && l.from <= 90)) errors.push(`lift of ${l.of}: its start must be from -90 to 90 degrees above level`);
+        }
 
         // where it stands (warnings)
         if (bones.hips && bones.head && validNode(bones.hips.node) && validNode(bones.head.node)) {
@@ -391,6 +430,31 @@ export function checkMgl(json: any, bin: Uint8Array | null = null): MglReport {
         const blink = ch.expressions?.blink?.expression;
         if (blink && !exprs[blink]) errors.push(`blink expression ${blink} does not exist`);
         if (ch.lookAt?.type === 'bone' && (!bones.leftEye || !bones.rightEye)) warnings.push('lookAt by bone without leftEye/rightEye bones');
+
+        // shapes the limbs' poses weigh
+        for (const [i, ps] of (ch.poseShapes ?? []).entries()) {
+            const at = `poseShapes[${i}]`;
+            if (!bones[ps.bone]) errors.push(`${at}: no humanoid bone ${ps.bone}`);
+            if (!bones[ps.from]) errors.push(`${at}: no humanoid bone ${ps.from}`);
+            else if (bones[ps.bone] && validNode(bones[ps.bone].node) && validNode(bones[ps.from].node) && !isAncestor(parent, bones[ps.from].node, bones[ps.bone].node)) errors.push(`${at}: ${ps.bone} is not under ${ps.from}`);
+            if (!Array.isArray(ps.axis) || ps.axis.length !== 3 || !ps.axis.every(Number.isFinite)) errors.push(`${at}: axis must be three numbers`);
+            const keys = ps.kind === 'swing' ? (ps.ways?.length ?? 0) : ps.kind === 'bend' ? (ps.angles?.length ?? 0) : -1;
+            if (keys < 0) errors.push(`${at}: kind must be swing or bend`);
+            else if (!keys) errors.push(`${at}: no ${ps.kind === 'swing' ? 'ways' : 'angles'}`);
+            if (ps.kind === 'swing' && !(ps.faces ?? []).every((f) => f.length === 3 && f.every((k) => Number.isInteger(k) && k >= 0 && k < keys))) errors.push(`${at}: a face names no way`);
+            if (ps.kind === 'bend' && (ps.angles ?? []).some((a, k, all) => !Number.isFinite(a) || (k > 0 && a <= all[k - 1]))) errors.push(`${at}: angles must rise`);
+            if (!Array.isArray(ps.binds) || ps.binds.length !== keys) errors.push(`${at}: binds must be one list a key`);
+            for (const b of (ps.binds ?? []).flat()) {
+                const mesh = validNode(b?.node) ? meshes[nodes[b.node].mesh] : undefined;
+                if (!mesh) errors.push(`${at}: bind on node ${b?.node} without a mesh`);
+                else if (!(b.index >= 0 && b.index < (mesh.primitives?.[0]?.targets?.length ?? 0))) errors.push(`${at}: morph target ${b.index} does not exist`);
+            }
+            if (ps.moves !== undefined && (!Array.isArray(ps.moves) || ps.moves.length !== keys)) errors.push(`${at}: moves must be one list a key`);
+            for (const m of Array.isArray(ps.moves) ? ps.moves.flat() : []) {
+                if (!validNode(m?.node)) errors.push(`${at}: a move of node ${m?.node}, which does not exist`);
+                else if (!Array.isArray(m.shift) || m.shift.length !== 3 || !m.shift.every(Number.isFinite)) errors.push(`${at}: a move's shift must be three numbers`);
+            }
+        }
     }
 
     // springs

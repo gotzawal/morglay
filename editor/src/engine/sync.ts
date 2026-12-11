@@ -2,7 +2,7 @@ import {
     Vector3,
     BoxGeometry, Color, CompressedTexture2D, CylinderGeometry, DirectLight, GeometryBase, InstanceDrawComponent, isKTX2, LightBase, LitMaterial, Material,
     MeshRenderer, MirrorComponent, MirrorMaterial, Object3D, PlaneGeometry, PointLight, Reference, RenderNode, RendererMask, SkinnedMeshRenderer,
-    SkinnedMeshRenderer2, SphereGeometry, SpotLight, Texture, TorusGeometry, UnLitMaterial,
+    SkinnedMeshRenderer2, SphereGeometry, SpotLight, Texture, Time, TorusGeometry, UnLitMaterial,
 } from '@orillusion/core';
 import { Emitter } from '../core/events';
 import { getAssetUrl } from '../core/assets';
@@ -45,6 +45,8 @@ import { ANIME_MAPS, animeMapAssets, animeOutlined, applyAnime, createAnimeMater
 import { resolveAnime } from '../core/anime';
 import { cloneMaterial, inspectModel, ModelInfo, ModelOverrides } from './modelParts';
 import { CharacterMotion } from './characterMotion';
+import { rotate, type Solid, type V3 } from '../core/rigMotion';
+import { primitiveShape } from '../play/physics';
 import { makeClips } from './clips';
 import { AnimeHeadFrame, findHeadJoint } from './animeHead';
 import type { Runtime } from './runtime';
@@ -1376,7 +1378,36 @@ export class SceneSync extends Emitter<SyncEvents> {
             return;
         }
         if (st.motion) st.motion.update(doc);
-        else st.motion = new CharacterMotion(a, doc);
+        else st.motion = new CharacterMotion(a, doc, st.obj, () => this.sceneSolids());
+    }
+
+    private solidsFrame = -1;
+    private solidsNow: Solid[] = [];
+    /**
+     * The scene's solid objects as they stand this frame, in the world's axes (made once a frame): every shown primitive
+     * with a physics body that is not a trigger, by its exact shape (a box, a plane as the slab under it, a ball, a
+     * capsule, a cylinder; not a cone, a torus, a ramp or stairs).
+     */
+    sceneSolids(): readonly Solid[] {
+        if (this.solidsFrame === Time.frame) return this.solidsNow;
+        this.solidsFrame = Time.frame;
+        const out: Solid[] = [];
+        for (const e of this.entries.values()) {
+            if (!e.visible) continue;
+            const node = this.store.node(e.id);
+            if (!node?.body || node.body.sensor || !node.mesh) continue;
+            const m = decompose(e.obj.transform.worldMatrix.rawData);
+            const shape = primitiveShape(node.mesh.geometry, m.scale);
+            if (!shape || !('at' in shape)) continue;
+            const q = m.rotation, center = ((): V3 => { const r = rotate(q, shape.at as V3); return [m.position[0] + r[0], m.position[1] + r[1], m.position[2] + r[2]]; })();
+            const up = rotate(q, [0, 1, 0]);
+            if (shape.kind === 'cuboid') out.push({ kind: 'box', center, axes: [rotate(q, [1, 0, 0]), up, rotate(q, [0, 0, 1])], half: [...shape.half] as V3 });
+            else if (shape.kind === 'ball') out.push({ kind: 'ball', center, radius: shape.radius });
+            else if (shape.kind === 'capsule') out.push({ kind: 'capsule', a: center.map((c, i) => c - up[i] * shape.half) as V3, b: center.map((c, i) => c + up[i] * shape.half) as V3, radius: shape.radius });
+            else if (shape.kind === 'cylinder') out.push({ kind: 'cylinder', center, axis: up, half: shape.half, radius: shape.radius });
+        }
+        this.solidsNow = out;
+        return out;
     }
 
     /** Turns a model's anime materials with its head bone, once it is loaded (a model without a skinned head has none). */

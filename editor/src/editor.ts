@@ -912,8 +912,8 @@ export class Editor extends Emitter<EditorEvents> {
                 }
                 if (plan!.character) node.model.character = plan!.character;
                 const m = plan!.motion;
-                if (m && (m.springs.length || m.colliders.length || Object.keys(m.expressions).length || m.twist.length)) {
-                    node.motion = Motion.parse({ ...(node.motion ?? {}), springs: m.springs, colliders: m.colliders, expressions: m.expressions, blink: m.blink, twist: m.twist });
+                if (m && (m.springs.length || m.colliders.length || Object.keys(m.expressions).length || m.twist.length || m.lift.length || m.poseShapes.length)) {
+                    node.motion = Motion.parse({ ...(node.motion ?? {}), springs: m.springs, colliders: m.colliders, expressions: m.expressions, blink: m.blink, twist: m.twist, lift: m.lift, poseShapes: m.poseShapes });
                 }
             });
         });
