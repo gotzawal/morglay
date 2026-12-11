@@ -2,7 +2,7 @@ import { MeshRenderer, Quaternion, Time, Vector3, type AnimatorComponent, type O
 import type { MotionDoc, SpringGroupDoc } from '../core/model';
 import {
     add, BLINK_SECONDS, blinkCurve, boneMatcher, colliderReach, length, liftTurns, normalize, outOfSolid, poseKeyWeights, poseWay, pushOut, qinv, qmul, qnormalize, restAxis, restOn, rotate, rotationBetween,
-    rotationOf, scale, shareTurn, solidBounds, springRest, springStep, sub, twistShare, type PoseKeys, type Quat, type Solid, type SpringState, type V3,
+    rotationOf, scale, shareTurn, solidBounds, springRest, springStep, sub, twistShare, windAt, type PoseKeys, type Quat, type Solid, type SpringState, type V3,
 } from '../core/rigMotion';
 
 // A model's motion on top of its clip (NodeDoc.motion): bones held in a pose
@@ -171,6 +171,8 @@ export class CharacterMotion {
     private structure = '';
     private doc: MotionDoc;
     private lastStep = 0;
+    /** Seconds the model's wind has blown (its gusts and eddies go on from where they were). */
+    private windTime = 0;
     private blinkAt = 1.5;
     private blinkTime = Infinity;
     private readonly tmpQ = new Quaternion();
@@ -588,6 +590,9 @@ export class CharacterMotion {
         }
         const ratio = this.lastStep > 0 && dt > 0 ? Math.min(2, Math.max(0.5, dt / this.lastStep)) : 1;
         this.lastStep = dt;
+        // (the model's wind, if it blows: on each bone's end as much as its group takes it, see windAt)
+        const wind = this.doc.wind, windy = !!wind && wind.speed > 0;
+        if (windy && dt > 0) this.windTime += dt;
         // (the scene's solids near the model, asked for once a frame and only by a group that stays out of them)
         let near: readonly Solid[] | null = null;
         const nearSolids = (): readonly Solid[] => {
@@ -624,6 +629,8 @@ export class CharacterMotion {
             // nor sideways round a capsule farther than restOn lets it.
             const posed: V3 | null = s.group.rests && hits.length ? [head[0] + restDir[0] * s.len, head[1] + restDir[1] * s.len, head[2] + restDir[2] * s.len] : null;
             const reach = hits.map((c) => colliderReach(c.radius + radius, posed, c.a, c.b));
+            const takes = s.group.wind ?? 1;
+            const air = windy && takes > 0 ? scale(windAt(wind, this.windTime, s.state.cur), takes) : undefined;
             let dir = springStep(s.state, head, restDir, s.len, s.group, dt, ratio, hits.length ? (p) => {
                 let out = p;
                 hits.forEach((c, i) => {
@@ -631,7 +638,7 @@ export class CharacterMotion {
                     out = pushOut(out, c.a, c.b, reach[i]);
                 });
                 return out;
-            } : undefined);
+            } : undefined, air);
             // Out of the scene's solid objects, past the limit if need be: a chair is not gone through.
             if (s.group.solids && this.solids) {
                 const end = add(head, scale(dir, s.len));

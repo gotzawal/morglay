@@ -85,7 +85,7 @@ describe('writing a character file', () => {
 
 describe('springs and expressions between the editor and the file', () => {
     const motion: Pick<MotionDoc, 'springs' | 'colliders' | 'expressions' | 'blink'> = {
-        springs: [{ bones: '', chains: 'hair1', period: 0.7, damping: 0.4, gravity: 0.2, drag: 0.3, limit: 40, radius: 0.012, hit: 'head', rests: false }],
+        springs: [{ bones: '', chains: 'hair1', period: 0.7, damping: 0.4, gravity: 0.2, drag: 0.3, limit: 40, radius: 0.012, hit: 'head', rests: false, solids: false, wind: 1 }],
         colliders: [{ set: 'head', bone: 'Head', to: '', radius: 0.08, offset: [0, 0.07, 0.01], tail: [0, 0, 0] }],
         expressions: { happy: { Jaw: [0, -0.004, 0.002] }, blink: { Jaw: [0.001, 0, 0] } },
         blink: true,
@@ -128,6 +128,17 @@ describe('springs and expressions between the editor and the file', () => {
         const plain = mglFromMotion(json, motion);
         expect(plain.springs!.chains[0]).not.toHaveProperty('rests');
         expect(motionFromMgl(json, { specVersion: '1.0-draft', meta: META, humanoid: { bones: {} } }, plain.springs).springs[0].rests).toBe(false);
+    });
+
+    it('keeps how much the wind moves a chain', () => {
+        const json = readMgl(model()).json;
+        const file = mglFromMotion(json, { ...motion, springs: [{ ...motion.springs[0], wind: 0 }] });
+        expect(file.springs!.chains[0].wind).toBe(0);
+        expect(motionFromMgl(json, { specVersion: '1.0-draft', meta: META, humanoid: { bones: {} } }, file.springs).springs[0].wind).toBe(0);
+        // As much as hair, the most there is: said nothing of, and read back so.
+        const plain = mglFromMotion(json, { ...motion, springs: [{ ...motion.springs[0], wind: 1 }] });
+        expect(plain.springs!.chains[0]).not.toHaveProperty('wind');
+        expect(motionFromMgl(json, { specVersion: '1.0-draft', meta: META, humanoid: { bones: {} } }, plain.springs).springs[0].wind).toBe(1);
     });
 
     it('keeps what the editor does not show of the file\'s expressions', () => {

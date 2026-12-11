@@ -1677,6 +1677,11 @@ export class InspectorPanel {
         return section('motion', 'Motion', 'play', [
             row('Expression', f.el, 'The face pose shown; it blends in. Expressions are sets of offsets of the face\'s bones.'),
             ...this.componentRows('motion', ['blink', 'sway'], same),
+            // (the wind is the motion's own: shown once the model has its motion, for those of the same model that have)
+            ...(m ? [
+                h('div', { class: 'muted small pad', text: 'Wind on the swinging bones (each spring group as much as its own Wind):' }),
+                ...this.fieldRows(inner(Motion.shape.wind) as z.ZodObject, (n: NodeDoc) => n.motion?.wind, ['speed', 'direction', 'gust'], (n) => same(n) && !!n.motion),
+            ] : []),
             h('div', { class: 'muted small pad', text: summary }),
         ]);
     }

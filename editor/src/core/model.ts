@@ -629,6 +629,7 @@ export const SpringGroup = z.object({
     hit: text('', 400, { description: 'The colliders the group stays out of: their set names (separated by commas or spaces); empty for none.' }),
     solids: bool(false, { description: 'The bones also stay out of the scene\'s solid objects (primitives with a physics body that is not a trigger: a chair, a table, the floor): an end that comes into one is turned out onto its surface, past the group\'s limit if need be.' }),
     rests: bool(false, { description: 'The bones rest on what they hit (they lie on it as posed, round a limb say): a collider leaves a bone where its pose has it, however near, and only keeps it from swinging in nearer than that, or sideways round it while it lies on it.' }),
+    wind: num(1, 0, 4, { step: 0.05, description: 'How much the wind (the model\'s Wind) moves the bones: 1 as hair; less for heavier cloth; 0 not at all, for what is the body\'s own.' }),
 });
 export type SpringGroupDoc = z.output<typeof SpringGroup>;
 
@@ -724,9 +725,15 @@ const Expression = z.record(z.string(), z.tuple([z.number(), z.number(), z.numbe
  * how the limbs stand. `pose` holds bones in turns given by hand, over the
  * clip's: each bone named, its rotation in its parent (a quaternion); the
  * lifts, twist bones, pose shapes and springs follow it as they follow a clip.
+ * `wind` blows on the swinging bones (each group as much as its own `wind`).
  */
 export const Motion = z.object({
     sway: bool(true, { description: 'The spring groups move; off, their bones follow the clip stiffly.' }),
+    wind: group({
+        speed: num(0, 0, 30, { step: 0.5, description: 'How hard the wind blows on the swinging bones, m/s: 3 a breeze, 8 a strong wind; 0 none.' }),
+        direction: angle(0, 0, 360, { description: 'Where it blows toward, degrees around +Y from +X, in the world.' }),
+        gust: unit(0.5, { description: 'How much it rises and falls: 0 steady; 1 from still to twice as hard, in gusts over seconds.' }),
+    }),
     springs: listOf(SpringGroup, 32),
     colliders: listOf(SpringCollider, 64),
     twist: listOf(TwistBone, 64),

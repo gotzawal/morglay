@@ -169,7 +169,7 @@ export interface MglCharacter {
 // ------------------------------------------------------------------ MGL_springs
 
 export interface MglSprings {
-    chains: { name?: string; root: number; period: number; damping: number; gravity: number; drag: number; maxAngle: number; radius: number; colliders?: string[]; rests?: boolean; solids?: boolean }[];
+    chains: { name?: string; root: number; period: number; damping: number; gravity: number; drag: number; maxAngle: number; radius: number; colliders?: string[]; rests?: boolean; solids?: boolean; wind?: number }[];
     colliders?: { name: string; node: number; shape: 'sphere' | 'capsule'; offset?: [number, number, number]; tail?: [number, number, number]; radius: number }[];
 }
 

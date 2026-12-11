@@ -294,6 +294,15 @@ A character file is one glTF 2.0 binary (`.glb`) with:
   it goes to the nearest place of the surface. Nothing is pushed where it does not touch: a skirt hangs as it
   swings until it meets the seat. The scene's solids are looked at once a frame, only those within a few meters of
   the model.
+- **Chains in the wind** (`MGL_springs.chains[].wind`; a spring group's **Wind**): how much the model's wind moves
+  the chain, 1 if left out (as hair; less for heavier cloth; 0 not at all, for what is the body's own, a breast).
+  The wind itself is the scene's, set on the model's motion (**Motion > Wind**: speed m/s, where it blows toward
+  in degrees around +Y from +X, gust 0 to 1), not written to the file. Each frame every swinging bone's end is
+  pushed by an acceleration of 0.15 times the speed squared (`rigMotion.ts` `WIND_PUSH`, `windAt`: at 8 m/s about
+  gravity's own pull, and the hair streams as far as its groups' limits let it), times its group's Wind: it rises and falls in gusts over seconds, and eddies an arm to a hand wide, drifting with the wind,
+  push ends apart each their own way. Against the same pull back to the pose a group that swings slower, or a
+  shorter bone, leans further: `tan(lean) = push * period^2 / (4 pi^2 * length)`, a bone at a time, so a strand
+  bends more toward its end.
 - Humanoid bones a file does not name are guessed from the bone names (MMD, Biped, VRoid, Mixamo,
   Unreal, Blender, and Unity's humanoid names such as `IndexProximal_L`; Unity's thumb starts at
   its proximal, which is VRM 1.0's metacarpal).

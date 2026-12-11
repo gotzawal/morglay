@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { colliderReach, pushOut, REST_SIDE, restOn, springRest, springStep, type V3 } from '../../src/core/rigMotion';
+import { colliderReach, pushOut, REST_SIDE, restOn, springRest, springStep, WIND_PUSH, windAt, type V3 } from '../../src/core/rigMotion';
 
 describe('a spring group that rests on what it hits', () => {
     const a: V3 = [0, 0, 0], b: V3 = [0, 1, 0], radius = 0.05;
@@ -93,5 +93,59 @@ describe('a spring group that rests on what it hits', () => {
         };
         expect(run(false)).toBeGreaterThan(0.01);
         expect(run(true)).toBeLessThan(1e-6);
+    });
+});
+
+describe('the wind on swinging bones', () => {
+    it('is none without a speed, and grows as the speed squared, toward where it blows', () => {
+        expect(windAt({ speed: 0, direction: 30, gust: 0.5 }, 3, [0.1, 1.5, 0])).toEqual([0, 0, 0]);
+        const w = { speed: 4, direction: 90, gust: 0 };
+        const a = windAt(w, 0, [0.02, 1.5, 0.01]), b = windAt({ ...w, speed: 8 }, 0, [0.02, 1.5, 0.01]);
+        b.forEach((v, i) => expect(v).toBeCloseTo(4 * a[i], 9));
+        // (90 degrees around +Y from +X: toward +z, as the clouds and the grass have it; the eddies come and go about it)
+        const n = 4000, mean: V3 = [0, 0, 0];
+        for (let i = 0; i < n; i++) windAt(w, i * 0.037, [0.03 * (i % 7), 1.5, 0]).forEach((v, k) => (mean[k] += v / n));
+        const push = WIND_PUSH * 16;
+        expect(Math.abs(mean[2] / push - 1)).toBeLessThan(0.05);
+        expect(Math.abs(mean[0]) / push).toBeLessThan(0.05);
+        expect(Math.abs(mean[1]) / push).toBeLessThan(0.05);
+    });
+
+    it('rises and falls in gusts, and pushes ends near each other alike, ends apart each their own way', () => {
+        const spread = (gust: number) => {
+            const xs = Array.from({ length: 600 }, (_, i) => windAt({ speed: 5, direction: 0, gust }, i * 0.1, [0, 1.5, 0])[0]);
+            return Math.max(...xs) - Math.min(...xs);
+        };
+        expect(spread(1)).toBeGreaterThan(2 * spread(0));
+        const w = { speed: 5, direction: 0, gust: 0.5 };
+        const apart = (d: number) => {
+            let sum = 0;
+            for (let i = 0; i < 200; i++) {
+                const p: V3 = [0.01 * i, 1.4, 0.2], q: V3 = [p[0], p[1] - d * 0.6, p[2] + d * 0.8];
+                const a = windAt(w, i * 0.13, p), b = windAt(w, i * 0.13, q);
+                sum += Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+            }
+            return sum / 200 / (WIND_PUSH * 25);
+        };
+        expect(apart(0.01)).toBeLessThan(0.1);
+        expect(apart(0.4)).toBeGreaterThan(3 * apart(0.01));
+    });
+
+    it('leans a hanging bone downwind, a group that swings slower further, as far as the push against the pull', () => {
+        const run = (period: number, air?: V3) => {
+            const head: V3 = [0, 1, 0], restDir: V3 = [0, -1, 0], len = 0.05;
+            const state = springRest(head, restDir, len);
+            let dir: V3 = restDir;
+            for (let i = 0; i < 900; i++) dir = springStep(state, head, restDir, len, { period, damping: 0.5, gravity: 0, drag: 0.3, limit: 80 }, 1 / 60, 1, undefined, air);
+            return dir;
+        };
+        expect(run(0.7)).toEqual([0, -1, 0]);
+        const air: V3 = [0.5, 0, 0];
+        const soft = run(0.7, air), stiff = run(0.35, air);
+        expect(stiff[0]).toBeGreaterThan(0);
+        expect(soft[0]).toBeGreaterThan(stiff[0]);
+        // (it stays where the push and the pull back to its pose point it together: tan(lean) = push * period^2 / (4 pi^2 length))
+        const lean = Math.atan((0.5 * 0.7 * 0.7) / (4 * Math.PI * Math.PI * 0.05));
+        expect(soft[0]).toBeCloseTo(Math.sin(lean), 3);
     });
 });
