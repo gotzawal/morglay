@@ -627,6 +627,7 @@ export const SpringGroup = z.object({
     limit: num(45, 0, 180, { step: 1, description: 'The widest a bone turns from its pose, degrees.' }),
     radius: num(0.01, 0, 0.5, { step: 0.001, precision: 3, description: 'Thickness of the bones against the colliders, meters.' }),
     hit: text('', 400, { description: 'The colliders the group stays out of: their set names (separated by commas or spaces); empty for none.' }),
+    solids: bool(false, { description: 'The bones also stay out of the scene\'s solid objects (primitives with a physics body that is not a trigger: a chair, a table, the floor): an end that comes into one is turned out onto its surface, past the group\'s limit if need be.' }),
     rests: bool(false, { description: 'The bones rest on what they hit (they lie on it as posed, round a limb say): a collider leaves a bone where its pose has it, however near, and only keeps it from swinging in nearer than that, or sideways round it while it lies on it.' }),
 });
 export type SpringGroupDoc = z.output<typeof SpringGroup>;

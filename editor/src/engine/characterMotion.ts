@@ -1,8 +1,8 @@
 import { MeshRenderer, Quaternion, Time, Vector3, type AnimatorComponent, type Object3D } from '@orillusion/core';
 import type { MotionDoc, SpringGroupDoc } from '../core/model';
 import {
-    BLINK_SECONDS, blinkCurve, boneMatcher, colliderReach, length, liftTurns, normalize, poseKeyWeights, poseWay, pushOut, qinv, qmul, qnormalize, restAxis, restOn, rotate, rotationBetween, rotationOf,
-    shareTurn, springRest, springStep, sub, twistShare, type PoseKeys, type Quat, type SpringState, type V3,
+    add, BLINK_SECONDS, blinkCurve, boneMatcher, colliderReach, length, liftTurns, normalize, outOfSolid, poseKeyWeights, poseWay, pushOut, qinv, qmul, qnormalize, restAxis, restOn, rotate, rotationBetween,
+    rotationOf, scale, shareTurn, solidBounds, springRest, springStep, sub, twistShare, type PoseKeys, type Quat, type Solid, type SpringState, type V3,
 } from '../core/rigMotion';
 
 // A model's motion on top of its clip (NodeDoc.motion): bones held in a pose
@@ -140,6 +140,9 @@ const position = (o: Object3D): V3 => {
 };
 const worldRotation = (o: Object3D | null): Quat => (o ? rotationOf(o.transform.worldMatrix.rawData) : [0, 0, 0, 1]);
 
+/** How far from the model's place (past a solid's own reach) the scene's solids are minded, meters: farther, its springs cannot reach them. */
+const NEAR_SOLID = 4;
+
 /** The collider sets a group stays out of (its `hit`: names separated by commas or spaces). */
 const hitSetCache = new Map<string, Set<string>>();
 function hitSets(g: SpringGroupDoc): Set<string> {
@@ -173,8 +176,11 @@ export class CharacterMotion {
     private readonly tmpQ = new Quaternion();
     private readonly tmpV = new Vector3();
 
-    /** `root`: the model, under which the meshes its pose shapes set are. */
-    constructor(private animator: AnimatorComponent, doc: MotionDoc, private root: Object3D | null = null) {
+    /**
+     * `root`: the model, under which the meshes its pose shapes set are. `solids`: the scene's solid objects as they stand
+     * this frame, which the spring groups with `solids` stay out of.
+     */
+    constructor(private animator: AnimatorComponent, doc: MotionDoc, private root: Object3D | null = null, private solids: (() => readonly Solid[]) | null = null) {
         this.doc = doc;
         this.readSkeleton();
         this.build();
@@ -582,6 +588,15 @@ export class CharacterMotion {
         }
         const ratio = this.lastStep > 0 && dt > 0 ? Math.min(2, Math.max(0.5, dt / this.lastStep)) : 1;
         this.lastStep = dt;
+        // (the scene's solids near the model, asked for once a frame and only by a group that stays out of them)
+        let near: readonly Solid[] | null = null;
+        const nearSolids = (): readonly Solid[] => {
+            if (near) return near;
+            const all = this.solids?.() ?? [];
+            const at = this.root ? position(this.root) : null;
+            near = at ? all.filter((so) => { const b = solidBounds(so); return length(sub(b.center, at)) < b.radius + NEAR_SOLID; }) : all;
+            return near;
+        };
         for (const s of this.swinging) {
             const t = s.bone.obj.transform;
             // The pose the clip gave it this frame: what it swings around. A bone still holding what was
@@ -609,7 +624,7 @@ export class CharacterMotion {
             // nor sideways round a capsule farther than restOn lets it.
             const posed: V3 | null = s.group.rests && hits.length ? [head[0] + restDir[0] * s.len, head[1] + restDir[1] * s.len, head[2] + restDir[2] * s.len] : null;
             const reach = hits.map((c) => colliderReach(c.radius + radius, posed, c.a, c.b));
-            const dir = springStep(s.state, head, restDir, s.len, s.group, dt, ratio, hits.length ? (p) => {
+            let dir = springStep(s.state, head, restDir, s.len, s.group, dt, ratio, hits.length ? (p) => {
                 let out = p;
                 hits.forEach((c, i) => {
                     if (posed) out = restOn(out, posed, c.a, c.b, c.radius + radius);
@@ -617,6 +632,16 @@ export class CharacterMotion {
                 });
                 return out;
             } : undefined);
+            // Out of the scene's solid objects, past the limit if need be: a chair is not gone through.
+            if (s.group.solids && this.solids) {
+                const end = add(head, scale(dir, s.len));
+                let out = end;
+                for (const so of nearSolids()) out = outOfSolid(head, out, s.len, so, radius);
+                if (out !== end) {
+                    dir = normalize(sub(out, head), dir);
+                    s.state.cur = add(head, scale(dir, s.len));
+                }
+            }
             // Turn the bone from where its pose points to where it points now, in the parent's space.
             const turn = rotationBetween(restDir, dir);
             const local = qmul(qmul(qmul(qinv(parent), turn), parent), pose);

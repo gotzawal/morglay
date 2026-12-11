@@ -117,10 +117,10 @@ export function motionFromMgl(json: any, character: MglCharacter | null, springs
         const root = s.names[c.root];
         if (root === undefined) continue;
         const hit = (c.colliders ?? []).join(' ');
-        const key = JSON.stringify([c.period, c.damping, c.gravity, c.drag, c.maxAngle, c.radius, hit, !!c.rests]);
+        const key = JSON.stringify([c.period, c.damping, c.gravity, c.drag, c.maxAngle, c.radius, hit, !!c.rests, !!c.solids]);
         let entry = groups.get(key);
         if (!entry) {
-            entry = { g: { bones: '', chains: '', period: c.period, damping: c.damping, gravity: c.gravity, drag: c.drag, limit: c.maxAngle, radius: c.radius, hit, rests: !!c.rests }, roots: [] };
+            entry = { g: { bones: '', chains: '', period: c.period, damping: c.damping, gravity: c.gravity, drag: c.drag, limit: c.maxAngle, radius: c.radius, hit, rests: !!c.rests, solids: !!c.solids }, roots: [] };
             groups.set(key, entry);
         }
         entry.roots.push(asPattern(root));
@@ -260,7 +260,7 @@ export function mglFromMotion(json: any, motion: Pick<MotionDoc, 'springs' | 'co
         for (const i of members) {
             taken.add(i);
             if (members.has(s.parent[i])) continue;
-            chains.push({ name: s.names[i], root: i, period: g.period, damping: g.damping, gravity: g.gravity, drag: g.drag, maxAngle: g.limit, radius: g.radius, ...(hit.length ? { colliders: hit } : {}), ...(g.rests ? { rests: true } : {}) });
+            chains.push({ name: s.names[i], root: i, period: g.period, damping: g.damping, gravity: g.gravity, drag: g.drag, maxAngle: g.limit, radius: g.radius, ...(hit.length ? { colliders: hit } : {}), ...(g.rests ? { rests: true } : {}), ...(g.solids ? { solids: true } : {}) });
         }
     }
     const springs: MglSprings | null = chains.length || colliders.length ? { chains, ...(colliders.length ? { colliders } : {}) } : null;

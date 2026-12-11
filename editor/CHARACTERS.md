@@ -285,6 +285,15 @@ A character file is one glTF 2.0 binary (`.glb`) with:
   far as it has swung out from it. Left out, a bone that touches a collider at rest is not
   kept out of that collider at all (it is not pushed off where it lies, and nothing stops it going
   in), and one whose pose comes into a collider later is pushed out of it, as hair off a shoulder.
+- **Chains that stay out of the scene's solids** (`MGL_springs.chains[].solids`; a spring group's **Solids**):
+  for what hangs and may come down onto a chair or a table. After its swing and its limit, a bone whose end comes
+  into a solid object of the scene (a primitive with a physics body that is not a trigger: a box, a plane as the
+  slab under it, a ball, a capsule or a cylinder) is turned about its head until its end is out, its length kept,
+  past the group's limit if need be. Out of a box it goes through the face it came in by, seen from its head, so a
+  bone that comes down onto a seat lies along the seat's top instead of going through it; out of the round shapes
+  it goes to the nearest place of the surface. Nothing is pushed where it does not touch: a skirt hangs as it
+  swings until it meets the seat. The scene's solids are looked at once a frame, only those within a few meters of
+  the model.
 - Humanoid bones a file does not name are guessed from the bone names (MMD, Biped, VRoid, Mixamo,
   Unreal, Blender, and Unity's humanoid names such as `IndexProximal_L`; Unity's thumb starts at
   its proximal, which is VRM 1.0's metacarpal).

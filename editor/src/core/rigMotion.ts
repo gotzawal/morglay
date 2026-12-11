@@ -370,6 +370,96 @@ export function restOn(p: V3, posed: V3, a: V3, b: V3 | null, radius: number): V
     return held === s ? p : sub(p, scale(side, s - held));
 }
 
+/**
+ * A solid object of the scene, in the world's axes (what a spring group with `solids` keeps out of): a box (its middle,
+ * its three axes as unit vectors and how far it reaches along each), a ball, a capsule (round the line from `a` to `b`)
+ * or a cylinder (its middle, the unit axis it stands along, half its length and its radius).
+ */
+export type Solid =
+    | { kind: 'box'; center: V3; axes: [V3, V3, V3]; half: V3 }
+    | { kind: 'ball'; center: V3; radius: number }
+    | { kind: 'capsule'; a: V3; b: V3; radius: number }
+    | { kind: 'cylinder'; center: V3; axis: V3; half: number; radius: number };
+
+/** A ball round a solid: its middle and how far it reaches from it (to leave out the solids far from a model). */
+export function solidBounds(s: Solid): { center: V3; radius: number } {
+    switch (s.kind) {
+        case 'box':
+            return { center: s.center, radius: length(s.half) };
+        case 'ball':
+            return { center: s.center, radius: s.radius };
+        case 'capsule':
+            return { center: scale(add(s.a, s.b), 0.5), radius: length(sub(s.b, s.a)) / 2 + s.radius };
+        case 'cylinder':
+            return { center: s.center, radius: Math.hypot(s.half, s.radius) };
+    }
+}
+
+/** Any unit vector square to `n`. */
+function across(n: V3): V3 {
+    return normalize(cross(n, Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
+}
+
+/** A point kept out of a cylinder grown by `radius` (through its side or an end, whichever is nearer): the point, or where it is pushed to. */
+function outOfCylinder(p: V3, s: Extract<Solid, { kind: 'cylinder' }>, radius: number): V3 {
+    const d = sub(p, s.center), y = dot(d, s.axis), side = sub(d, scale(s.axis, y)), r = length(side);
+    const R = s.radius + radius, H = s.half + radius;
+    if (r >= R || Math.abs(y) >= H) return p;
+    if (R - r < H - Math.abs(y)) return add(s.center, add(scale(s.axis, y), scale(r > 1e-9 ? scale(side, 1 / r) : across(s.axis), R)));
+    return add(s.center, add(scale(s.axis, y < 0 ? -H : H), side));
+}
+
+/**
+ * A swinging bone's end kept out of a solid of the scene, `radius` (the bone's thickness) clear of it: the bone turned
+ * about its head, its length `len` kept, as little as takes its end out. Out of a box it goes through the face it goes
+ * in by (seen from its head), so a thin box (a seat) is not gone through: a bone that comes down onto a seat lies along
+ * its top. Out of a ball, a capsule or a cylinder it is pushed to the nearest place of the surface, a few times over
+ * (its length kept each time). A head inside the solid itself (in a box, on every one of its axes) is left as it is.
+ * Returns the end, or where it is taken to.
+ */
+export function outOfSolid(head: V3, tail: V3, len: number, s: Solid, radius: number): V3 {
+    if (s.kind !== 'box') {
+        let p = tail;
+        for (let i = 0; i < 12; i++) {
+            const out = s.kind === 'ball' ? pushOut(p, s.center, null, s.radius + radius) : s.kind === 'capsule' ? pushOut(p, s.a, s.b, s.radius + radius) : outOfCylinder(p, s, radius);
+            if (out === p) break;
+            p = add(head, scale(normalize(sub(out, head)), len));
+        }
+        return p;
+    }
+    const at = (v: V3): V3 => {
+        const d = sub(v, s.center);
+        return [dot(d, s.axes[0]), dot(d, s.axes[1]), dot(d, s.axes[2])];
+    };
+    const q = at(tail), e: V3 = [s.half[0] + radius, s.half[1] + radius, s.half[2] + radius];
+    if (Math.abs(q[0]) >= e[0] || Math.abs(q[1]) >= e[1] || Math.abs(q[2]) >= e[2]) return tail;
+    // (the face it goes in by: of the faces whose planes the head stands outside, the one the line from it crosses last)
+    const h = at(head);
+    let face = -1, sign = 1, last = -Infinity;
+    for (let i = 0; i < 3; i++) {
+        if (Math.abs(h[i]) < e[i]) continue;
+        const sg = h[i] > 0 ? 1 : -1, t = (sg * e[i] - h[i]) / (q[i] - h[i]);
+        if (t > last) {
+            last = t;
+            face = i;
+            sign = sg;
+        }
+    }
+    if (face < 0) return tail;
+    // (turned until its end lies on that face's plane: out along the face's normal by at least `need` of its length)
+    const n = scale(s.axes[face], sign), dir = normalize(sub(tail, head)), out = dot(dir, n), need = (e[face] - sign * h[face]) / len;
+    if (out >= need) return tail;
+    let flat = sub(dir, scale(n, out));
+    if (length(flat) < 1e-6) {
+        // (straight in: toward the nearer edge, from the box's middle as the head stands off it)
+        const off = sub(head, s.center);
+        flat = sub(off, scale(n, dot(off, n)));
+        if (length(flat) < 1e-6) flat = across(n);
+    }
+    const way = add(scale(normalize(flat), Math.sqrt(Math.max(0, 1 - need * need))), scale(n, need));
+    return add(head, scale(way, len));
+}
+
 /** How closed the eyes are, seconds into a blink: they shut fast, hold, and open slower. */
 export function blinkCurve(t: number): number {
     if (t < 0) return 0;
