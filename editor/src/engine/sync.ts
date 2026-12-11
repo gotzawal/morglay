@@ -1376,7 +1376,7 @@ export class SceneSync extends Emitter<SyncEvents> {
             return;
         }
         if (st.motion) st.motion.update(doc);
-        else st.motion = new CharacterMotion(a, doc);
+        else st.motion = new CharacterMotion(a, doc, st.obj);
     }
 
     /** Turns a model's anime materials with its head bone, once it is loaded (a model without a skinned head has none). */

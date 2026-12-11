@@ -627,6 +627,7 @@ export const SpringGroup = z.object({
     limit: num(45, 0, 180, { step: 1, description: 'The widest a bone turns from its pose, degrees.' }),
     radius: num(0.01, 0, 0.5, { step: 0.001, precision: 3, description: 'Thickness of the bones against the colliders, meters.' }),
     hit: text('', 400, { description: 'The colliders the group stays out of: their set names (separated by commas or spaces); empty for none.' }),
+    rests: bool(false, { description: 'The bones rest on what they hit (they lie on it as posed, round a limb say): a collider leaves a bone where its pose has it, however near, and only keeps it from swinging in nearer than that, or sideways round it while it lies on it.' }),
 });
 export type SpringGroupDoc = z.output<typeof SpringGroup>;
 
@@ -645,22 +646,66 @@ export type SpringColliderDoc = z.output<typeof SpringCollider>;
  * A twist bone: a helper along a limb that turns about its own length by a
  * share of a joint's twist (a forearm bone taking half of the wrist's), so the
  * skin twists along the limb instead of only at the joint. One that takes its
- * share of the whole turn (`whole`) is a helper beside a joint, under the same
- * parent as the bone it follows: under a shoulder, as the upper arm is, taking
- * half of the arm's turn, so the cloth or skin weighted to it between the
- * trunk and the arm bends round instead of folding in. Character files carry
+ * share of the whole turn (`whole`) is a helper beside a joint, as a rule under
+ * the same parent as the bone it follows, turning by its share of that bone's
+ * turn. Hanging from another
+ * bone (from another helper), it takes the turn that bone has made in its own
+ * parent, as the helper's parent sees it. One that takes the swing only (`swing`) goes where its bone points
+ * and stays as that bone turns about its own length. Character files carry
  * them with their humanoid bones (MGL_character.humanoid.twist).
  */
 export const TwistBone = z.object({
     bone: text('', 200, { description: 'The twist bone.' }),
     of: text('', 200, { description: 'The bone whose twist it takes a share of (the hand, the lower arm ...).' }),
     weight: num(0.5, -2, 2, { step: 0.05, description: 'Its share of that bone\'s twist about its length: 0.5 turns half as far.' }),
-    whole: bool(false, { description: 'Takes its share of the whole turn of that bone, as their parent sees it, not only of its twist (it sits under the same parent: a helper at a shoulder taking half of the arm\'s turn).' }).optional(),
-    along: vec3([0, 0, 0], { precision: 4, description: 'With Whole and Toward: which way that bone ran at the pose the share was set for, as their parent sees it.' }).optional(),
-    toward: vec3([0, 0, 0], { precision: 4, description: 'With Whole: the side of the joint it stands for, across Along, as their parent sees it. As that bone swings away from this side the helper takes Gain more of the swing (from Along): cloth behind an arm going forward is pulled along. Swinging toward it, it takes its share only (the cloth there is pressed and gathers).' }).optional(),
+    whole: bool(false, { description: 'Takes its share of the whole turn of that bone, as their parent sees it, not only of its twist (as a rule it sits under the same parent as that bone).' }).optional(),
+    swing: bool(false, { description: 'With Whole: takes its share of where that bone points only, not of its turn about its own length: of the turn that brings it there the short way round (by way of Along, if given). What is weighted to it stays as that bone turns about its length.' }).optional(),
+    along: vec3([0, 0, 0], { precision: 4, description: 'With Whole and Toward, or Swing: which way that bone ran where the swing is counted from, as the helper\'s parent sees it.' }).optional(),
+    toward: vec3([0, 0, 0], { precision: 4, description: 'With Whole: the side of the joint it stands for, across Along, as their parent sees it. As that bone swings away from this side the helper takes Gain more of the swing (from Along). Swinging toward it, it takes its share only.' }).optional(),
     gain: num(0, 0, 1, { step: 0.05, description: 'With Toward: how much more of the swing it takes as that bone swings straight away from its side.' }).optional(),
 });
 export type TwistBoneDoc = z.output<typeof TwistBone>;
+
+/**
+ * A bone that rises with a limb: a shoulder with its arm. While the arm points `from` degrees above level or lower
+ * (as the bone the shoulder hangs from has it: level leans with the trunk; under 0: below level) the shoulder stays
+ * as its clip has it; pointing higher, the shoulder turns up by `share` of how far above that the arm points (coming
+ * in over the first `ease` degrees), and the arm is turned back by as much, so that it still points as its clip has
+ * it: its joint goes up with the shoulder, as a raised arm's does. The rise is counted from `from`, not from the rest
+ * pose: an arm resting above `from` has its shoulder risen at rest. A clip that raises the shoulder itself is left
+ * alone as far as it does. Character files carry them with their humanoid bones (MGL_character.humanoid.lift).
+ */
+export const LiftBone = z.object({
+    bone: text('', 200, { description: 'The bone that rises (a shoulder).' }),
+    of: text('', 200, { description: 'The bone right under it whose raising it goes with (its upper arm).' }),
+    share: num(0.5, 0, 1, { step: 0.05, description: "How much of the arm's rise the shoulder takes: 0.5 turns it up half as far as the arm points above the start." }),
+    ease: num(0, 0, 90, { step: 5, description: 'Over how many degrees from its start the rise comes in (half as much there, then at the full rate); 0: at the full rate from the start.' }),
+    from: num(0, -90, 90, { step: 5, description: 'How far above level the arm points where the rise starts (under 0: below level).' }).optional(),
+    up: vec3([0, 1, 0], { precision: 4, description: "Which way is up at rest, in the model's axes (those of the node the skeleton hangs under): level is square to it." }),
+});
+export type LiftBoneDoc = z.output<typeof LiftBone>;
+
+/**
+ * Shapes a limb's pose weighs: morph targets of the model's meshes (the shapes a mesh has for a limb swung or bent)
+ * set each frame by how a bone stands as another, further up, sees it: by the way it points among ways joined in
+ * triangles round its joint (swing), or by how far it bends from its way at rest between angles (bend); each key sets
+ * its targets to its weight, and moves bones (those that stand elsewhere in that pose) by its weight of their shifts
+ * (in each one's parent's axes). Character files carry them (MGL_character.poseShapes).
+ */
+const finite = z.number().refine(Number.isFinite);
+const V3T = z.tuple([finite, finite, finite]);
+export const PoseShape = z.object({
+    bone: text('', 200, { description: 'The bone whose pose weighs the shapes.' }),
+    from: text('', 200, { description: 'The bone it is told against: its way is taken as this one sees it (its parent, or one further up).' }),
+    kind: z.enum(['swing', 'bend']).catch('swing'),
+    axis: vec3([1, 0, 0], { precision: 4, description: "Which way the bone runs at rest, in the model's axes." }),
+    ways: z.array(V3T).max(64).catch([]),
+    faces: z.array(z.tuple([z.number().int(), z.number().int(), z.number().int()])).max(256).catch([]),
+    angles: z.array(finite).max(32).catch([]),
+    binds: z.array(z.array(z.object({ mesh: z.string().max(200), index: z.number().int().min(0) })).max(16)).max(64).catch([]),
+    moves: z.array(z.array(z.object({ bone: z.string().max(200), shift: V3T })).max(256)).max(64).catch([]),
+});
+export type PoseShapeDoc = z.output<typeof PoseShape>;
 
 /** How far each bone of a face moves in one expression: meters by bone name, in the model's own axes at rest. */
 const Expression = z.record(z.string(), z.tuple([z.number(), z.number(), z.number()])).catch((c) =>
@@ -673,13 +718,20 @@ const Expression = z.record(z.string(), z.tuple([z.number(), z.number(), z.numbe
  * bones: `expressions` are named poses, each a set of offsets of face bones
  * from their rest position; `expression` is the one shown (it blends in),
  * and the expression named `blink` closes the eyes now and then. `twist`
- * bones turn with a share of a joint's twist.
+ * bones turn with a share of a joint's twist, `lift` bones rise with a
+ * limb (a shoulder with its arm). `poseShapes` set meshes' morph targets by
+ * how the limbs stand. `pose` holds bones in turns given by hand, over the
+ * clip's: each bone named, its rotation in its parent (a quaternion); the
+ * lifts, twist bones, pose shapes and springs follow it as they follow a clip.
  */
 export const Motion = z.object({
     sway: bool(true, { description: 'The spring groups move; off, their bones follow the clip stiffly.' }),
     springs: listOf(SpringGroup, 32),
     colliders: listOf(SpringCollider, 64),
     twist: listOf(TwistBone, 64),
+    lift: listOf(LiftBone, 8),
+    pose: z.record(z.string().max(200), z.tuple([finite, finite, finite, finite])).catch({}),
+    poseShapes: listOf(PoseShape, 32),
     expression: text('', 80, { description: 'The expression shown, by name; empty for the rest face.' }),
     blink: bool(true, { description: 'Blinks every few seconds, with the expression named "blink".' }),
     expressions: z.record(z.string(), Expression).catch((c) => Object.fromEntries(Object.entries(c?.value && typeof c.value === 'object' ? c.value : {}).map(([k, v]) => [k, Expression.parse(v)]))),

@@ -12,7 +12,7 @@ import { guessHumanoid } from './humanoid';
 import { CharacterInfo, type CharacterInfoDoc, type MaterialOverride, type ModelDoc, type MotionDoc, type SlotPassDoc } from './model';
 import { MGL_TOON, parentsOf, readMgl, type MglCharacter, type MglMeta, type MglSprings, type TextureInfo } from './mgl';
 import { layerOfPass, layerPass, mapAnimeMaps, passIsLayer, type AnimeWith, type MglMaterialExt } from './mglMaterial';
-import { mglFromMotion, motionFromMgl, twistToFile, type MotionFromFile } from './mglMotion';
+import { liftToFile, mglFromMotion, motionFromMgl, twistToFile, type MotionFromFile } from './mglMotion';
 import { joinGlb, mglMaterialsByName, type MglImage, type MglWriteInput } from './mglWrite';
 import { vrmToMgl } from './vrm';
 
@@ -246,29 +246,57 @@ export function mglExportInput(src: ExportSource): { input: MglWriteInput; notes
     const motion = mglFromMotion(patched, src.motion, base?.expressions);
     notes.push(...motion.notes);
     let humanoid = base?.humanoid && Object.keys(base.humanoid.bones ?? {}).length ? base.humanoid : undefined;
-    // The editor's twist bones, when it has any, in place of the file's (they need the humanoid bones: guessed when the file has none).
-    if (src.motion?.twist?.length) {
+    // The editor's twist bones and lifts, when it has any, in place of the file's (they need the humanoid bones: guessed when the file has none).
+    if (src.motion?.twist?.length || src.motion?.lift?.length) {
         if (!humanoid) {
             const parent = parentsOf(patched);
             const guess = guessHumanoid((patched.nodes ?? []).map((n: any, i: number) => ({ name: n?.name ?? '', parent: parent[i] })));
             humanoid = { bones: Object.fromEntries(Object.entries(guess.bones).map(([role, node]) => [role, { node }])) };
             notes.push(`humanoid bones found by their names: ${Object.keys(guess.bones).length}${guess.missing.length ? ` (missing: ${guess.missing.join(', ')})` : ''}`);
         }
-        const t = twistToFile(patched, src.motion.twist, humanoid.bones);
-        notes.push(...t.notes);
-        humanoid = { ...humanoid, twist: t.twist };
-        if (!t.twist.length) delete humanoid.twist;
+        if (src.motion.twist?.length) {
+            const t = twistToFile(patched, src.motion.twist, humanoid.bones);
+            notes.push(...t.notes);
+            humanoid = { ...humanoid, twist: t.twist };
+            if (!t.twist.length) delete humanoid.twist;
+        }
+        if (src.motion.lift?.length) {
+            const l = liftToFile(patched, src.motion.lift, humanoid.bones);
+            notes.push(...l.notes);
+            humanoid = { ...humanoid, lift: l.lift };
+            if (!l.lift.length) delete humanoid.lift;
+        }
     }
+    // The file's pose shapes go through (the editor does not change them), less those on parts left out.
+    const poseShapes = keptPoseShapes(patched, base?.poseShapes, notes);
     const character: MglWriteInput['character'] = {
         ...(base ? { ...base } : {}),
+        ...(poseShapes ? { poseShapes } : {}),
         meta: metaFromInfo(src.model.character ?? (base ? infoFromMeta(base.meta) : undefined), src.name),
         ...(humanoid ? { humanoid } : {}),
         ...(tilt || base?.face ? { face: { ...(base?.face ?? {}), ...(tilt ? { forwardTilt: tilt } : {}) } } : {}),
         expressions: motion.expressions,
     };
     if (!character.expressions) delete character.expressions;
+    if (!poseShapes) delete character.poseShapes;
     delete (character as Partial<MglCharacter>).specVersion;
     return { input: { glb: joinGlb(patched, file.bin), materials: out, ...(baseColor.size ? { baseColor } : {}), character, springs: motion.springs }, notes };
+}
+
+/**
+ * A file's pose shapes as they go out with its parts: a key's morph targets on a node whose mesh was left out
+ * (dropHiddenParts) are left out with it, and a limb's shapes with none left go too.
+ */
+function keptPoseShapes(json: any, shapes: MglCharacter['poseShapes'], notes: string[]): MglCharacter['poseShapes'] {
+    if (!shapes?.length) return undefined;
+    const has = (node: number) => json.nodes?.[node]?.mesh !== undefined;
+    let gone = 0;
+    const kept = shapes.flatMap((p) => {
+        const binds = p.binds.map((key) => key.filter((b) => has(b.node) || (gone++, false)));
+        return binds.some((key) => key.length) ? [{ ...p, binds }] : [];
+    });
+    if (gone) notes.push(`${gone} pose shape target(s) on parts left out of the file left out too`);
+    return kept.length ? kept : undefined;
 }
 
 /**

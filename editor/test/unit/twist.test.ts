@@ -4,7 +4,7 @@ import { mglExportInput, mglImportPlan } from '../../src/core/mglEditor';
 import { motionFromMgl, twistToFile } from '../../src/core/mglMotion';
 import { joinGlb, writeMgl } from '../../src/core/mglWrite';
 import { Motion } from '../../src/core/model';
-import { axisAngle, qmul, restAxis, rotate, turnShare, turnShareToward, twistAngle, twistShare, type Quat, type V3 } from '../../src/core/rigMotion';
+import { axisAngle, qinv, qmul, restAxis, rotate, shareTurn, swingOf, turnShare, turnShareToward, twistAngle, twistShare, type Quat, type V3 } from '../../src/core/rigMotion';
 import { META, model } from './fixtures/mglModel';
 
 const X: V3 = [1, 0, 0];
@@ -63,19 +63,19 @@ describe('twist bones: the math', () => {
     });
 
     it('turns a share bone that stands for one side more as its source swings away from that side', () => {
-        // The source runs along X; the share was set with it so; the helper stands for its underside (-Y) and takes 0.3 more.
+        // The source runs along X, and the swing is counted from there; the helper stands for one side of it (-Y) and takes a quarter more.
         const rest = axisAngle(Y, 0.3), sourceRest: Quat = [0, 0, 0, 1], under: V3 = [0, -1, 0];
-        sameTurn(turnShareToward(rest, sourceRest, axisAngle(Z, 0.6), X, 0.5, X, under, 0.3), qmul(axisAngle(Z, 0.6 * 0.8), rest));
+        sameTurn(turnShareToward(rest, sourceRest, axisAngle(Z, 0.6), X, 0.5, X, under, 0.25), qmul(axisAngle(Z, 0.6 * 0.75), rest));
         // (swinging toward its side or across it, as a plain share bone)
-        sameTurn(turnShareToward(rest, sourceRest, axisAngle(Z, -0.6), X, 0.5, X, under, 0.3), turnShare(rest, sourceRest, axisAngle(Z, -0.6), 0.5));
-        sameTurn(turnShareToward(rest, sourceRest, axisAngle(Y, -0.6), X, 0.5, X, under, 0.3), turnShare(rest, sourceRest, axisAngle(Y, -0.6), 0.5));
+        sameTurn(turnShareToward(rest, sourceRest, axisAngle(Z, -0.6), X, 0.5, X, under, 0.25), turnShare(rest, sourceRest, axisAngle(Z, -0.6), 0.5));
+        sameTurn(turnShareToward(rest, sourceRest, axisAngle(Y, -0.6), X, 0.5, X, under, 0.25), turnShare(rest, sourceRest, axisAngle(Y, -0.6), 0.5));
         // (as much away from it as across it: that share of the more)
         const slant: V3 = [0, -Math.SQRT1_2, Math.SQRT1_2];
-        sameTurn(turnShareToward(rest, sourceRest, axisAngle(slant, 0.6), X, 0.5, X, under, 0.3), qmul(axisAngle(slant, 0.6 * (0.5 + 0.3 * Math.SQRT1_2)), rest));
-        // Set with the source let down: there it turns as a plain share bone; swinging back up, away from its underside, 0.3 more of that swing.
+        sameTurn(turnShareToward(rest, sourceRest, axisAngle(slant, 0.6), X, 0.5, X, under, 0.25), qmul(axisAngle(slant, 0.6 * (0.5 + 0.25 * Math.SQRT1_2)), rest));
+        // Counted from where the source stands turned: there it turns as a plain share bone; swinging back, away from its side, a quarter more of that swing.
         const set = axisAngle(Z, -1.2), along = rotate(set, X), side = rotate(set, under);
-        sameTurn(turnShareToward(rest, sourceRest, set, X, 0.5, along, side, 0.3), turnShare(rest, sourceRest, set, 0.5));
-        sameTurn(turnShareToward(rest, sourceRest, qmul(axisAngle(Z, 0.6), set), X, 0.5, along, side, 0.3), qmul(axisAngle(Z, -0.6 * 0.5 + 0.6 * 0.3), rest));
+        sameTurn(turnShareToward(rest, sourceRest, set, X, 0.5, along, side, 0.25), turnShare(rest, sourceRest, set, 0.5));
+        sameTurn(turnShareToward(rest, sourceRest, qmul(axisAngle(Z, 0.6), set), X, 0.5, along, side, 0.25), qmul(axisAngle(Z, -0.6 * 0.5 + 0.6 * 0.25), rest));
     });
 });
 
@@ -152,14 +152,57 @@ describe('share bones (twist bones that take the whole turn) between the editor 
 
     it('keep the side one stands for, in and out (all of it, or none when a part is missing)', () => {
         const { glb, twistNode } = twistModel();
-        const file = readMgl(glb), side = { along: [0.34, -0.94, 0] as V3, toward: [-0.94, -0.34, 0] as V3, gain: 0.3 };
+        const file = readMgl(glb), side = { along: [0.6, -0.8, 0] as V3, toward: [-0.8, -0.6, 0] as V3, gain: 0.25 };
         const withSide = (t: object[]) => ({ ...file.character!, humanoid: { ...file.character!.humanoid, twist: t as any } });
         expect(motionFromMgl(file.json, withSide([{ of: 'leftHand', node: twistNode, weight: 0.5, whole: true, ...side }]), null).twist).toEqual([{ bone: 'LeftForeArmTwist', of: 'LeftHand', weight: 0.5, whole: true, ...side }]);
-        expect(motionFromMgl(file.json, withSide([{ of: 'leftHand', node: twistNode, weight: 0.5, whole: true, along: side.along, gain: 0.3 }]), null).twist).toEqual([{ bone: 'LeftForeArmTwist', of: 'LeftHand', weight: 0.5, whole: true }]);
+        expect(motionFromMgl(file.json, withSide([{ of: 'leftHand', node: twistNode, weight: 0.5, whole: true, along: side.along, gain: 0.25 }]), null).twist).toEqual([{ bone: 'LeftForeArmTwist', of: 'LeftHand', weight: 0.5, whole: true }]);
         const doc = { asset: 'a_model', materials: {} } as any;
         const motion = Motion.parse({ twist: [{ bone: 'LeftForeArmTwist', of: 'LeftHand', weight: 0.5, whole: true, ...side }] });
         const out = writeMgl(mglExportInput({ glb, name: 'Test', model: doc, motion, images: new Map() }).input);
         expect(out.report.errors).toEqual([]);
         expect(readMgl(out.glb).character!.humanoid.twist).toEqual([{ of: 'leftHand', node: twistNode, weight: 0.5, whole: true, ...side }]);
+    });
+
+    it("leaves a bone's turn about its own length out of its swing", () => {
+        // A bone along X, swung 0.7 about Z and then turned 1.1 about its own length: its swing is the 0.7 about Z.
+        const swung = axisAngle(Z, 0.7), way = rotate(swung, X);
+        sameTurn(swingOf(qmul(axisAngle(way, 1.1), swung), X), swung);
+        sameTurn(swingOf(qmul(swung, axisAngle(X, -0.9)), X), swung);
+        // (turned about its length only: no swing at all)
+        sameTurn(swingOf(axisAngle(X, 2), X), [0, 0, 0, 1]);
+        // By way of where it hung: let down a quarter turn, then brought forward the short way round from there, it has
+        // no turn about its length, and its swing is its whole turn (the short way straight from rest is another turn).
+        const down = axisAngle(Z, -Math.PI / 2), hung = rotate(down, X), forward = qmul(axisAngle(X, -Math.PI / 2), down);
+        close(rotate(forward, X), Z);
+        sameTurn(swingOf(forward, X, hung), forward);
+        expect(Math.abs(twistAngle(qmul(qinv(swingOf(forward, X)), forward), X))).toBeGreaterThan(1);
+        // (and turned about its length on top of it: the same swing)
+        sameTurn(swingOf(qmul(axisAngle(Z, 0.8), forward), X, hung), forward);
+    });
+
+    it("turns a share bone by its source's swing only, when told to, however its source turns about its length", () => {
+        const rest = axisAngle(Y, 0.3), swung = axisAngle(Z, 0.6), way = rotate(swung, X), turned = qmul(axisAngle(way, 1.2), swung);
+        // (as a plain share bone it goes with the turn about the length too)
+        sameTurn(shareTurn(rest, turned, X, 1), qmul(turned, rest));
+        // (taking the swing only: all of it, half of it, the same whatever the turn about the length)
+        sameTurn(shareTurn(rest, turned, X, 1, { swing: true }), qmul(swung, rest));
+        sameTurn(shareTurn(rest, turned, X, 0.5, { swing: true }), qmul(axisAngle(Z, 0.3), rest));
+        sameTurn(shareTurn(rest, swung, X, 0.5, { swing: true }), shareTurn(rest, turned, X, 0.5, { swing: true }));
+        // (no turn about the length: as a plain share bone, a side's more with it)
+        sameTurn(shareTurn(rest, swung, X, 0.5, { swing: true }), turnShare(rest, [0, 0, 0, 1], swung, 0.5));
+        const under: V3 = [0, -1, 0];
+        sameTurn(shareTurn(rest, swung, X, 0.5, { along: X, toward: under, gain: 0.25 }), turnShareToward(rest, [0, 0, 0, 1], swung, X, 0.5, X, under, 0.25));
+        sameTurn(shareTurn(rest, turned, X, 0.5, { swing: true, along: X, toward: under, gain: 0.25 }), turnShareToward(rest, [0, 0, 0, 1], swung, X, 0.5, X, under, 0.25));
+    });
+
+    it("sees a source that hangs from another bone as the share bone's own parent sees it", () => {
+        // The source's parent has turned 0.5 about X while the share bone's has not; the source has turned 0.4 about Z
+        // in its parent. As the share bone's parent sees it, that is 0.4 about where the parent's Z stands now, and the
+        // source ran along where the parent's Y stands now: the joint's own turn, not its parent's with it.
+        const parentTurn = axisAngle(X, 0.5), own = axisAngle(Z, 0.4), seen = qmul(parentTurn, qmul(own, qinv(parentTurn))), ran = rotate(parentTurn, Y);
+        sameTurn(shareTurn([0, 0, 0, 1], seen, ran, 1), axisAngle(rotate(parentTurn, Z), 0.4));
+        sameTurn(shareTurn([0, 0, 0, 1], seen, ran, 0.5, { swing: true }), axisAngle(rotate(parentTurn, Z), 0.2));
+        // (the source still in its parent: nothing, however its parent has turned)
+        sameTurn(shareTurn([0, 0, 0, 1], qmul(parentTurn, qmul([0, 0, 0, 1], qinv(parentTurn))), ran, 1, { swing: true }), [0, 0, 0, 1]);
     });
 });

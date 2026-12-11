@@ -217,7 +217,7 @@ A character file is one glTF 2.0 binary (`.glb`) with:
 
 | Part | Carries |
 |---|---|
-| `MGL_character` | license data (authors, terms, what others may do), humanoid bone roles (VRM 1.0 names) and twist bones (`humanoid.twist`: a helper bone that turns about its length by a share of a humanoid bone's twist, as a forearm bone taking half of the wrist's; with `whole`, by a share of the bone's whole turn, beside it under the same parent, as a helper at a shoulder taking half of the arm's, and with `toward` (`along`, `gain`) more of it as the bone swings away from one side of the joint, as cloth behind an arm going forward is pulled along; the editor drives them every frame), expressions, look-at, face tilt |
+| `MGL_character` | license data (authors, terms, what others may do), humanoid bone roles (VRM 1.0 names) and twist bones (`humanoid.twist`: a helper bone that turns about its length by a share of a humanoid bone's twist, as a forearm bone taking half of the wrist's; with `whole`, by a share of the bone's whole turn, as a helper beside a joint taking half of it, and with `toward` (`along`, `gain`) more of it as the bone swings away from one side of the joint; with `swing`, by its share of where the bone points only, not of the bone's turn about its own length (the short way round, or by way of `along` if given), so what is weighted to the helper stays as the bone turns about its length; a helper under another bone than its bone's parent (under another helper) takes the turn its bone has made in its own parent, as the helper's parent sees it; a bone's length, which a twist is told about and a swing is read by, runs toward the bones under it that carry the skeleton on, not toward chains swung from it nor toward twist bones, which may stand off its line; the editor drives them every frame), bones that rise with a limb (`humanoid.lift`, below), expressions, look-at, face tilt, pose shapes (`poseShapes`, below) |
 | `MGL_materials_toon` | each material's Anime settings (only those that differ from its kind), its maps as textures, its layer |
 | `MGL_springs` | swing chains and colliders |
 | `_OUTLINE` vertex attribute | outline directions: VEC4 float, xyz the direction (in the mesh's space, or in the tangent frame where Outline Direction says so), w a reserved 1 that readers ignore |
@@ -235,7 +235,56 @@ A character file is one glTF 2.0 binary (`.glb`) with:
 - **Read:** drop the `.glb` or `.vrm` into the viewport.
 - What is written: the slots' Anime settings and maps, a slot's own color texture, the model's
   normal, mask and emission maps, alpha modes, the parts you hid are left out, the motion
-  settings (springs, expressions, blink, twist bones).
+  settings (springs, expressions, blink, twist bones, lifts).
+- **Lift** (`MGL_character.humanoid.lift`): a shoulder goes up with its arm. Each entry names two
+  humanoid bones, `bone` (a shoulder) and `of`, the bone right under it (its upper arm), with
+  `share` (0 to 1), `ease` (degrees, none if left out) and `from` (degrees above level, 0 if left
+  out; under 0: below level). Each frame, after the clip, the editor reads how far above level
+  `of` points, level being square to the model's up as the bone `bone` hangs from has it (so it
+  leans with the trunk). At `from` or lower, nothing turns. Above, `bone` turns up, about the
+  line across its own length and up, by `share` of how far above `from` it points (`e`; over the
+  first `ease` degrees half as much: `share * e * e / (2 * ease)`, then `share * (e - ease / 2)`),
+  and `of` is turned back by as much, so that it still points as the clip has it: only its joint
+  goes up, and what hangs from it. The rise is counted from `from`, not from the rest pose: where
+  `of` rests above `from`, `bone` is risen at rest too. As far as the clip itself has raised
+  `bone` it is left alone. Twist bones, pose shapes and springs come after it: a twist bone under
+  a risen bone takes its share as that bone then stands, and the pose shapes read the limb's way
+  as the clip has it.
+- **A pose by hand** (the node's `motion.pose`; the editor's own, not written to the file): bones
+  held in turns given by hand, each named with its rotation in its parent (a quaternion), over
+  what the clip gives them. They are set each frame right after the clip, before the lifts: so a
+  shoulder rises with an arm posed so, the twist bones follow it, the pose shapes read it and the
+  springs swing from it, as they do with a clip. A bone taken out of the pose goes back to what
+  the clip gives it (to rest, where no clip moves it).
+- **Pose shapes** (`MGL_character.poseShapes`): morph targets a limb's pose sets: the shapes a
+  mesh has for a limb swung or bent, as the file gives them. Each names a humanoid bone (`bone`) and one further up it is told against (`from`), and
+  the bone's way at rest (`axis`, the scene's axes at rest). Each frame the bone's way is that axis
+  turned as the bone has turned from rest, the turn `from` has made taken back (so what the bones
+  over it do does not move its shapes). `kind: "swing"`: among the ways `ways` (unit, the same
+  axes) joined in the triangles `faces` (three numbers each, corners round outward, together all
+  round the joint), the triangle the way points through gives its three corners their shares, each
+  as much as the way points nearer it (where the way meets the triangle's plane). `kind: "bend"`:
+  the angle (degrees) the way makes with `axis`, between the two of `angles` (rising) it falls
+  between; past an end, that end's alone. Each key (a way, an angle) sets the targets `binds` names
+  (`node`: a node with a mesh, `index`: its morph target) to its weight; a key with none is the
+  mesh as it is, and a target several keys name gets their sum. So as a limb moves the mesh goes
+  over from one shape to the next, nowhere jumping. A key may move bones too (`moves`, one list a
+  key: `node`, and `shift`, meters in that node's parent's axes at rest): each bone named is moved
+  from where it stands at rest by the shifts of the keys that name it at their weights, added up,
+  so a chain that swings swings from where the pose has it and, as the limb moves, its place goes
+  over with the shapes. The editor's motion carries them as the meshes'
+  names and the bones' names, the ways in the model's axes (those of the node the skeleton hangs
+  under), and sets them every frame after the clip, the lifts and the twist bones, before the springs swing.
+- **Chains that rest on what they hit** (`MGL_springs.chains[].rests`; a spring group's **Rests**):
+  for bones that lie on what they would hit, round a limb say. A collider keeps a swinging bone's end out as
+  far as its radius and the bone's. For a chain that rests it reaches only as far as the bone's end
+  stands from it in its pose that frame, where that is nearer: the bone is left where its pose has
+  it and swings off the collider or
+  along it, never in nearer than its pose. Nor does it slide round a capsule it lies on: sideways
+  round the capsule's line it goes only as far as its pose stands clear of the capsule, and half as
+  far as it has swung out from it. Left out, a bone that touches a collider at rest is not
+  kept out of that collider at all (it is not pushed off where it lies, and nothing stops it going
+  in), and one whose pose comes into a collider later is pushed out of it, as hair off a shoulder.
 - Humanoid bones a file does not name are guessed from the bone names (MMD, Biped, VRoid, Mixamo,
   Unreal, Blender, and Unity's humanoid names such as `IndexProximal_L`; Unity's thumb starts at
   its proximal, which is VRM 1.0's metacarpal).
