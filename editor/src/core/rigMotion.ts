@@ -264,7 +264,10 @@ export const SPRING_STEP = { min: 1 / 240, max: 1 / 30 };
  * The pull back to the pose is set by the swing's period, so it scales with
  * the bone's length and long and short bones of a group swing alike; the
  * speed the tail has of its own (against the head's) dies by the damping,
- * and what it has from being carried along dies by the drag.
+ * and what it has from being carried along dies by the drag. `air`: the
+ * wind on the tail this step (an acceleration, m/s², see windAt), if any:
+ * against the same pull, a group that swings slower and a shorter bone lean
+ * further in it.
  */
 export function springStep(
     s: SpringState,
@@ -275,6 +278,7 @@ export function springStep(
     dt: number,
     stepRatio: number,
     push?: (tail: V3) => V3,
+    air?: V3,
 ): V3 {
     const h = Math.min(SPRING_STEP.max, Math.max(SPRING_STEP.min, dt));
     const w = (2 * Math.PI * h) / Math.max(g.period, 0.05);
@@ -288,6 +292,7 @@ export function springStep(
     next = add(next, scale(own, keep));
     next = add(next, scale(restDir, pull));
     next[1] -= g.gravity * pull;
+    if (air) next = add(next, scale(air, h * h));
     // The bone keeps its length.
     next = add(head, scale(normalize(sub(next, head), restDir), len));
     if (push) next = add(head, scale(normalize(sub(push(next), head), restDir), len));
@@ -311,6 +316,48 @@ export function springStep(
     s.headVelocity = headVelocity;
     s.headPrev = [...head];
     return dir;
+}
+
+/** A model's wind (MotionDoc.wind): how hard (m/s), where it blows toward (degrees around +Y from +X, the world's), how gusty (0 to 1). */
+export interface Wind {
+    speed: number;
+    direction: number;
+    gust: number;
+}
+
+/**
+ * How hard the wind pushes a swinging bone's end: an acceleration of this times the wind's speed squared (m/s² for
+ * m/s), as air drags on hair - at 8 m/s, a strong wind, about as hard as gravity pulls. A hair group swinging in
+ * 0.7 s, its bones 7 cm long, leans some 13 degrees a bone at 3 m/s, a breeze, and its strands' ends move a few
+ * centimeters; at 8 m/s each bone leans as far as its group lets it, and the strands stream. A group that swings
+ * faster, or longer bones, lean less (see springStep); each group as much as its own `wind`.
+ */
+export const WIND_PUSH = 0.15;
+
+/**
+ * The wind on a swinging bone's end at `at` (the world, meters, +y up), `time` seconds on: an acceleration (m/s²)
+ * growing as the square of the wind's speed. It rises and falls in gusts over seconds (by `gust`: 0 steady, 1 from
+ * still to twice as hard), and eddies an arm to a hand wide, drifting with the wind, push each end a little its own
+ * way, more as it gusts: ends side by side go much alike, ends apart each their own way, so hair flutters, not
+ * swings as one. None without a speed.
+ */
+export function windAt(wind: Wind, time: number, at: V3): V3 {
+    if (!(wind.speed > 0)) return [0, 0, 0];
+    const a = (wind.direction * Math.PI) / 180;
+    const way: V3 = [Math.cos(a), 0, Math.sin(a)];
+    const gust = Math.min(1, Math.max(0, wind.gust));
+    const T = 2 * Math.PI * time;
+    // (the gusts: slow waves of no common period, together within -1 and 1)
+    const gusts = (Math.sin(0.11 * T + 1.3) + 0.6 * Math.sin(0.27 * T + 4.1) + 0.35 * Math.sin(0.63 * T + 2.2)) / 1.95;
+    const speed = wind.speed * Math.max(0, 1 + gust * gusts);
+    // (the eddies: waves through the air's own place, which drifts on with the wind at a third of its speed)
+    const drift = 0.3 * wind.speed * time;
+    const q: V3 = [at[0] - way[0] * drift, at[1], at[2] - way[2] * drift];
+    const eddy = (k: number, f: number, p: number) =>
+        (Math.sin(k * (0.8 * q[0] + 0.3 * q[1] + 0.5 * q[2]) + f * T + p) + 0.5 * Math.sin(2.3 * k * (0.2 * q[0] - 0.7 * q[1] + 0.9 * q[2]) + 2.1 * f * T + 1.7 * p)) / 1.5;
+    const swirl = 0.25 + 0.5 * gust;
+    const push = WIND_PUSH * speed * speed;
+    return [push * (way[0] + swirl * eddy(9, 1.3, 0.4)), push * swirl * 0.5 * eddy(11, 1.7, 2.1), push * (way[2] + swirl * eddy(10, 1.1, 4.4))];
 }
 
 /** The point of a ball's center `a`, or of a capsule's line from `a` to `b` when `b` is given, nearest to `p`. */
