@@ -601,7 +601,10 @@ fn frag() {
         // An overlay darkens what is under it: its color, by its opacity times its mask.
         var cover = base.a;
         #if CEL_OVERLAY_MAP
-            cover *= textureSample(celOverlayMap, baseMapSampler, uv).r;
+            // (read no closer to its edges than their texels' centers, as the shared sampler may repeat: a mask
+            // darkest at one edge would be blended in at the other, a dark line where the overlay ends)
+            let edgeIn = vec2<f32>(0.5) / vec2<f32>(textureDimensions(celOverlayMap, 0));
+            cover *= textureSample(celOverlayMap, baseMapSampler, clamp(uv, edgeIn, vec2<f32>(1.0) - edgeIn)).r;
         #endif
         celWriteOutput(base.rgb, cover, geoN, true);
     #else
@@ -936,7 +939,10 @@ fn celShadeSurface(uv: vec2<f32>, base: vec4<f32>, geoN: vec3<f32>, V: vec3<f32>
 }
 `;
 
-/** The outline pass: the back faces pushed out along the outline direction, colored from the base. */
+/** A line no wider than this (its width times its map, as a share of the full width) is not drawn: under half a step of an 8-bit map. */
+const HULL_NO_WIDTH = 0.5 / 255;
+
+/** The outline pass: the back faces pushed out along the outline direction, colored from the base; none where the line has no width. */
 const HULL_WGSL = /* wgsl */ `
 ${mapDecl(['outlineMap', 'rampMap', 'shadeLut'])}
 ${COMMON_WGSL}
@@ -995,6 +1001,15 @@ fn frag() {
     let uv = celUV();
     let base = celBaseColor(uv);
     if (celCutAway(base.a)) {
+        discard;
+    }
+    // No line where it has no width: there the back faces lie on the surface itself, and would show wherever the
+    // surface folds over (a face turned away there, as a shape key can turn a few).
+    var width = materialUniform.celLine.x;
+    #if CEL_LINE_MAP
+        width *= textureSampleLevel(celLineMap, baseMapSampler, ORI_VertexVarying.fragUV0, 0.0).r;
+    #endif
+    if (width <= ${f32(HULL_NO_WIDTH)}) {
         discard;
     }
     let N = normalize(ORI_VertexVarying.vWorldNormal);

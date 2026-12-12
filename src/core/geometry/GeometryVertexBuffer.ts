@@ -85,6 +85,16 @@ export class GeometryVertexBuffer {
         this._composeBinStride = stride;
     }
 
+    /** The id of a packing (equal packings, equal ids; never 0, the id of a buffer not yet packed). */
+    private static packingIdOf(packing: string): number {
+        let id = GeometryVertexBuffer._packings.get(packing);
+        if (id === undefined) {
+            id = GeometryVertexBuffer._packings.size + 1;
+            GeometryVertexBuffer._packings.set(packing, id);
+        }
+        return id;
+    }
+
     constructor() {
         this._vertexBufferLayouts = [];
         this._attributeLocation = {};
@@ -253,6 +263,10 @@ export class GeometryVertexBuffer {
             vertexOffset += this.vertexCount * attributeInfo.size;
         }
 
+        // The packing by its slots (every pass's so far), as a pipeline over it reads them: a pipeline is
+        // shared by packing, so a mesh with fewer slots is never drawn with one built over a mesh with more.
+        this.packingId = GeometryVertexBuffer.packingIdOf(`split|${Array.from(this._vertexBufferLayouts, (l, i) => `${i}:${l?.attributes?.[0]?.format ?? '-'}`).join('|')}`);
+
         this.allocVertexBuffer(vertexOffset);
     }
 
@@ -317,13 +331,7 @@ export class GeometryVertexBuffer {
         }
 
         // The packing by its attributes in order: equal packings share an id.
-        const packing = this._composeCanonical.map((c) => `${c.name}:${c.format}`).join('|');
-        let id = GeometryVertexBuffer._packings.get(packing);
-        if (id === undefined) {
-            id = GeometryVertexBuffer._packings.size + 1;
-            GeometryVertexBuffer._packings.set(packing, id);
-        }
-        this.packingId = id;
+        this.packingId = GeometryVertexBuffer.packingIdOf(this._composeCanonical.map((c) => `${c.name}:${c.format}`).join('|'));
 
         this.allocVertexBuffer(this.vertexCount * this._composeStride);
     }
