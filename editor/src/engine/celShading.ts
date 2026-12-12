@@ -601,7 +601,10 @@ fn frag() {
         // An overlay darkens what is under it: its color, by its opacity times its mask.
         var cover = base.a;
         #if CEL_OVERLAY_MAP
-            cover *= textureSample(celOverlayMap, baseMapSampler, uv).r;
+            // (read no closer to its edges than their texels' centers, as the shared sampler may repeat: a mask
+            // darkest at one edge would be blended in at the other, a dark line where the overlay ends)
+            let edgeIn = vec2<f32>(0.5) / vec2<f32>(textureDimensions(celOverlayMap, 0));
+            cover *= textureSample(celOverlayMap, baseMapSampler, clamp(uv, edgeIn, vec2<f32>(1.0) - edgeIn)).r;
         #endif
         celWriteOutput(base.rgb, cover, geoN, true);
     #else
