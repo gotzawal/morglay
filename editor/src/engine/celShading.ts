@@ -939,7 +939,10 @@ fn celShadeSurface(uv: vec2<f32>, base: vec4<f32>, geoN: vec3<f32>, V: vec3<f32>
 }
 `;
 
-/** The outline pass: the back faces pushed out along the outline direction, colored from the base. */
+/** A line no wider than this (its width times its map, as a share of the full width) is not drawn: under half a step of an 8-bit map. */
+const HULL_NO_WIDTH = 0.5 / 255;
+
+/** The outline pass: the back faces pushed out along the outline direction, colored from the base; none where the line has no width. */
 const HULL_WGSL = /* wgsl */ `
 ${mapDecl(['outlineMap', 'rampMap', 'shadeLut'])}
 ${COMMON_WGSL}
@@ -998,6 +1001,15 @@ fn frag() {
     let uv = celUV();
     let base = celBaseColor(uv);
     if (celCutAway(base.a)) {
+        discard;
+    }
+    // No line where it has no width: there the back faces lie on the surface itself, and would show wherever the
+    // surface folds over (a face turned away there, as a shape key can turn a few).
+    var width = materialUniform.celLine.x;
+    #if CEL_LINE_MAP
+        width *= textureSampleLevel(celLineMap, baseMapSampler, ORI_VertexVarying.fragUV0, 0.0).r;
+    #endif
+    if (width <= ${f32(HULL_NO_WIDTH)}) {
         discard;
     }
     let N = normalize(ORI_VertexVarying.vWorldNormal);
