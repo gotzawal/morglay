@@ -26,7 +26,21 @@
 </p>
 
 <p align="center">
-  <img src=".github/assets/hero.webp" alt="Morglay: the Island example in the editor, with the assistant's chat beside it" width="100%">
+  <strong>New demo: <a href="https://gotzawal.github.io/space_bar/">Space Bar</a></strong><br>
+  In a bar at the far end of a space station, a guest is calling for its missing owner. You pick up.<br>
+  Type to her and she answers with her voice, her face and her whole body, all in your browser tab.
+</p>
+
+<p align="center">
+  <a href="https://gotzawal.github.io/space_bar/"><strong>Talk to her</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/gotzawal/space_bar">Source Code</a>
+  &nbsp;·&nbsp;
+  In the editor: <strong>File > Open Example: Space Bar</strong>
+</p>
+
+<p align="center">
+  <a href="https://gotzawal.github.io/space_bar/"><img src=".github/assets/hero.webp" alt="Space Bar playing in the Morglay editor: she stands at the counter with the sea and a black hole behind her, and the talk hangs in the air over a small glowing globe" width="100%"></a>
 </p>
 
 ## What is Morglay?
@@ -116,7 +130,7 @@ The [user guide](editor/README.md) explains every part in detail.
 2. Connect the assistant with your [OpenRouter](https://openrouter.ai/) account (**Connect with OpenRouter** in the chat), and choose any model that supports tool calls. Your key stays in your browser.
 3. Answer **What shall we make?**
 
-No account yet? Open **File > Open Example: Night Laundromat** or **File > Open Example: Island** and press **Play**.
+No account yet? Open **File > Open Example: Night Laundromat** or **File > Open Example: Island** and press **Play**. In **File > Open Example: Space Bar** somebody is waiting to talk to you.
 
 Continue with the **[user guide](editor/README.md)**: the assistant, the pipeline, scripting, behavior trees and AI agents, materials, Build & Deploy and all the shortcuts.
 
@@ -152,6 +166,7 @@ Issues and pull requests are welcome. Commit messages follow the [commit convent
 
 - The Night Laundromat's cat is ["Oiiaioooooiai Cat"](https://sketchfab.com/3d-models/oiiaioooooiai-cat-30d27bf7fb224849b76e208a6eccdb36) by [Zhuier](https://sketchfab.com/Zhuier), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the example has it with a smaller texture.
 - The Island's dog is ["Shiba"](https://sketchfab.com/3d-models/shiba-faef9fe5ace445e7b2989d1c1ece361c) by [zixisun02](https://sketchfab.com/zixisun51), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the example has it lit and with a smaller texture.
+- The Space Bar example is the scene of [Space Bar](https://github.com/gotzawal/space_bar) and keeps its own terms: it is not under this repository's licenses, and the feeling in its voice is for non-commercial purposes only. See [its README](editor/examples/space-bar/README.md).
 
 ## License
 
