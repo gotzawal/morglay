@@ -1,3 +1,11 @@
+Space Bar (the demo), (c) 2026 gotzawal, https://github.com/gotzawal/space_bar
+
+What we made for it (the character, her voice, her movements, her lines, the bar and the code of the talk) is under the Creative Commons
+Attribution-NonCommercial 4.0 International License: you may share it and change it, if you credit "Space Bar by gotzawal" with a link to
+the address above, say what you changed, and do not use it commercially. https://creativecommons.org/licenses/by-nc/4.0/
+
+What follows is by others and keeps its own terms. None of it is put under the license above.
+
 ========================================================================
 Her voice (voice.bin, words.bin)
 ========================================================================

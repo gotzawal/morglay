@@ -166,7 +166,7 @@ Issues and pull requests are welcome. Commit messages follow the [commit convent
 
 - The Night Laundromat's cat is ["Oiiaioooooiai Cat"](https://sketchfab.com/3d-models/oiiaioooooiai-cat-30d27bf7fb224849b76e208a6eccdb36) by [Zhuier](https://sketchfab.com/Zhuier), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the example has it with a smaller texture.
 - The Island's dog is ["Shiba"](https://sketchfab.com/3d-models/shiba-faef9fe5ace445e7b2989d1c1ece361c) by [zixisun02](https://sketchfab.com/zixisun51), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the example has it lit and with a smaller texture.
-- The Space Bar example is the scene of [Space Bar](https://github.com/gotzawal/space_bar) and keeps its own terms: it is not under this repository's licenses, and the feeling in its voice is for non-commercial purposes only. See [its README](editor/examples/space-bar/README.md).
+- The Space Bar example is the scene of [Space Bar](https://github.com/gotzawal/space_bar) and is not under this repository's licenses but under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): credit it, and don't use it commercially. See [its README](editor/examples/space-bar/README.md).
 
 ## License
 

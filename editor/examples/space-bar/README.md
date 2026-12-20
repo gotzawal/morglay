@@ -6,6 +6,6 @@ Her hair has very fine outlines. If they break into dots, choose **View > Viewpo
 
 ## License
 
-This folder is **not** covered by the licenses of the rest of this repository. The character, her voice, her movements, her lines and the bar are © the authors of Space Bar, all rights reserved: you may open it and play it here, but not take them into works of your own.
+This folder is **not** covered by the licenses of the rest of this repository. What was made for Space Bar (the character, her voice, her movements, her lines, the bar and the code of the talk) is © gotzawal and under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): you may share it and change it, if you credit "Space Bar by gotzawal" with a link to [its source](https://github.com/gotzawal/space_bar), say what you changed, and **do not use it commercially**.
 
-Parts come from others, under their own terms, which are in [assets/a_talk132c62ea8974-NOTICE.txt](assets/a_talk132c62ea8974-NOTICE.txt). One of them limits use: how her voice sounds when she feels something was learned from EmoV-DB, which is for **non-commercial purposes only**.
+Parts come from others, under their own terms, which are in [assets/a_talkea4ef325fa43-NOTICE.txt](assets/a_talkea4ef325fa43-NOTICE.txt). How her voice sounds when she feels something was learned from EmoV-DB, whose own terms allow **non-commercial purposes only**.
