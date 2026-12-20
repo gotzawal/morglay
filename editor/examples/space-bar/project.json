@@ -1,7 +1,7 @@
 {
  "format": "canonical-project",
  "version": 1,
- "savedAt": "2026-12-20T13:57:45.751Z",
+ "savedAt": "2026-12-20T14:09:27.671Z",
  "scene": {
   "format": "canonical-scene",
   "version": 5,
@@ -367,11 +367,11 @@
     "size": 427544
    },
    {
-    "id": "a_talk8f3edb37c084",
+    "id": "a_talka3f767c444bc",
     "name": "about.html",
     "kind": "data",
     "mime": "text/html",
-    "size": 13495
+    "size": 13819
    },
    {
     "id": "a_talk132c62ea8974",
@@ -428,7 +428,7 @@
     "name": "vignette.wgsl",
     "kind": "post",
     "lighting": "unlit",
-    "code": "// Post shader: the corners darker, as a lens has them. Goes last: its slow change over a flat background would show\n// as bands in the screen's 256 steps, so a step's worth of fixed noise breaks them up.\n// @property amount float 0.3 0 1\n\nfn post(uv: vec2f) -> vec4f {\n    let c = sceneColor(uv);\n    let d = length(uv - vec2f(0.5)) / 0.7071;\n    let at = floor(uv * screenSize());\n    let noise = fract(52.9829189 * fract(dot(at, vec2f(0.06711056, 0.00583715)))) - 0.5;\n    return vec4f(c.rgb * (1.0 - materialUniform.amount * smoothstep(0.35, 1.05, d)) + vec3f(noise / 255.0), c.a);\n}\n// The files of the talk, named here so that a built game has them: a_talk09b543a1163c a_talk5b26b2daec13 a_talk0a364aba183c a_talk667dc61284c3 a_talkee24cdd8040c a_talk5cd44c12d99a a_talk9011a22acb9a a_talk18e02f8739cf a_talk689e4a289241 a_talkda09086455c5 a_talk8f3edb37c084 a_talk132c62ea8974\n"
+    "code": "// Post shader: the corners darker, as a lens has them. Goes last: its slow change over a flat background would show\n// as bands in the screen's 256 steps, so a step's worth of fixed noise breaks them up.\n// @property amount float 0.3 0 1\n\nfn post(uv: vec2f) -> vec4f {\n    let c = sceneColor(uv);\n    let d = length(uv - vec2f(0.5)) / 0.7071;\n    let at = floor(uv * screenSize());\n    let noise = fract(52.9829189 * fract(dot(at, vec2f(0.06711056, 0.00583715)))) - 0.5;\n    return vec4f(c.rgb * (1.0 - materialUniform.amount * smoothstep(0.35, 1.05, d)) + vec3f(noise / 255.0), c.a);\n}\n// The files of the talk, named here so that a built game has them: a_talk09b543a1163c a_talk5b26b2daec13 a_talk0a364aba183c a_talk667dc61284c3 a_talkee24cdd8040c a_talk5cd44c12d99a a_talk9011a22acb9a a_talk18e02f8739cf a_talk689e4a289241 a_talkda09086455c5 a_talka3f767c444bc a_talk132c62ea8974\n"
    },
    {
     "id": "bar",
@@ -55906,13 +55906,13 @@
   },
   {
    "meta": {
-    "id": "a_talk8f3edb37c084",
+    "id": "a_talka3f767c444bc",
     "name": "about.html",
     "kind": "data",
     "mime": "text/html",
-    "size": 13495
+    "size": 13819
    },
-   "path": "assets/a_talk8f3edb37c084-about.html"
+   "path": "assets/a_talka3f767c444bc-about.html"
   },
   {
    "meta": {
