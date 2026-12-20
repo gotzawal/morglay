@@ -2087,7 +2087,7 @@ export class Editor extends Emitter<EditorEvents> {
         return empty || confirmDialog(title, `${what} It is only kept in this browser unless you saved a file.`, ok, true);
     }
 
-    async newScene(kind: 'empty' | 'laundromat' | 'island' | 'morgloid' = 'empty') {
+    async newScene(kind: 'empty' | 'laundromat' | 'island' | 'space-bar' = 'empty') {
         if (!(await this.confirmReplace('New scene', 'Discard'))) return;
         if (kind === 'island') {
             // Built with the editor's commands: its heightmap is made and the Library's files fetched.
@@ -2099,9 +2099,9 @@ export class Editor extends Emitter<EditorEvents> {
             }
             return;
         }
-        if (kind === 'laundromat' || kind === 'morgloid') {
+        if (kind !== 'empty') {
             // A finished project, with its files: loaded from editor/examples (examples/ next to the editor).
-            const [folder, title] = kind === 'laundromat' ? ['night-laundromat', 'Night Laundromat'] : ['morgloid-walk', 'Morgloid Walk'];
+            const [folder, title] = { laundromat: ['night-laundromat', 'Night Laundromat'], 'space-bar': ['space-bar', 'Space Bar'] }[kind];
             toast(`Opening ${title}...`, 'info', 2000);
             try {
                 const { doc, camera } = await importProjectFolder(new URL(`examples/${folder}/`, document.baseURI).href);
